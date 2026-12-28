@@ -19,12 +19,20 @@ export function AdminAuthGate({ onAuthenticated, onBack }: AdminAuthGateProps) {
     setErrorMsg(null);
     try {
       const res = await fetch('/api/admin/status', { cache: 'no-store' });
-      if (!res.ok) throw new Error('status_failed');
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        throw new Error('api_unavailable');
+      }
       const data = (await res.json()) as { configured?: boolean };
       setStatus(data.configured ? 'login' : 'setup');
-    } catch {
+    } catch (err) {
       setStatus('error');
-      setErrorMsg('অ্যাডমিন সার্ভারের সাথে সংযোগ করা যাচ্ছে না। অনুগ্রহ করে আবার চেষ্টা করুন।');
+      const isHtmlFallback = err instanceof Error && err.message === 'api_unavailable';
+      setErrorMsg(
+        isHtmlFallback
+          ? 'লাইভ সাইটে অ্যাডমিন API এখনো সক্রিয় হয়নি। GitHub-এ নতুন কোড পুশ করে Cloudflare Pages-এ নতুন করে Deploy করুন (অথবা Preview লিংকে ব্যবহার করুন)।'
+          : 'অ্যাডমিন সার্ভারের সাথে সংযোগ করা যাচ্ছে না। অনুগ্রহ করে আবার চেষ্টা করুন।'
+      );
     }
   };
 

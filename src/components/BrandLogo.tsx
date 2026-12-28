@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 interface BrandLogoProps {
   size?: 'header' | 'drawer' | 'footer';
 }
@@ -5,7 +7,8 @@ interface BrandLogoProps {
 export function BrandLogo({ size = 'header' }: BrandLogoProps) {
   const iconW = size === 'header' ? 38 : size === 'footer' ? 42 : 32;
   const iconH = size === 'header' ? 36 : size === 'footer' ? 40 : 30;
-  const uid = `tvboss-flame-${size}`;
+  const reactId = useId().replace(/:/g, '');
+  const uid = `tvboss-flame-${size}-${reactId}`;
 
   const textClass =
     size === 'header'
@@ -51,8 +54,7 @@ export function BrandLogo({ size = 'header' }: BrandLogoProps) {
 
       {/* Clean, punchy green & red Tvboss24.com wordmark */}
       <span
-        className={`font-display font-extrabold tracking-tight leading-none ${textClass}`}
-        style={{ textShadow: '0 2px 3px rgba(0,0,0,0.48)' }}
+        className={`font-display font-extrabold tracking-tight leading-none drop-shadow-[0_2px_3px_rgba(0,0,0,0.48)] ${textClass}`}
       >
         <span className="text-[#36EB00]">Tvboss</span>
         <span className="text-[#FF1E1E]">24.com</span>

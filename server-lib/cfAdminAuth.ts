@@ -1,14 +1,11 @@
-interface CfEnv {
+export interface CfEnv {
   ADMIN_PASSCODE?: string;
   SESSION_SECRET?: string;
 }
 
-interface CfContext {
+export interface CfContext {
   request: Request;
   env: CfEnv;
-  params: {
-    route?: string;
-  };
 }
 
 interface StoredPbkdf2 {
@@ -104,7 +101,7 @@ async function getSigningKey(env: CfEnv): Promise<CryptoKey> {
   );
 }
 
-async function createToken(env: CfEnv): Promise<{ token: string; expiresIn: number }> {
+export async function createToken(env: CfEnv): Promise<{ token: string; expiresIn: number }> {
   const now = Date.now();
   const payload = JSON.stringify({
     sub: 'admin',
@@ -119,7 +116,7 @@ async function createToken(env: CfEnv): Promise<{ token: string; expiresIn: numb
   return { token: `${encodedPayload}.${encodedSig}`, expiresIn: TOKEN_TTL_MS };
 }
 
-async function verifyToken(token: string, env: CfEnv): Promise<boolean> {
+export async function verifyToken(token: string, env: CfEnv): Promise<boolean> {
   const parts = token.split('.');
   if (parts.length !== 2) return false;
   const [encodedPayload, encodedSig] = parts;
@@ -144,15 +141,27 @@ async function verifyToken(token: string, env: CfEnv): Promise<boolean> {
   }
 }
 
-function getEnvPasscode(env: CfEnv): string {
+export function getEnvPasscode(env: CfEnv): string {
   return (env.ADMIN_PASSCODE ?? '').trim();
 }
 
-function isConfigured(env: CfEnv): boolean {
+export function isConfigured(env: CfEnv): boolean {
   return getEnvPasscode(env).length > 0 || claimedPasscode !== null;
 }
 
-async function verifyPasscode(input: string, env: CfEnv): Promise<boolean> {
+export function getPasscodeSource(env: CfEnv): 'env' | 'claimed' | 'none' {
+  if (getEnvPasscode(env).length > 0) return 'env';
+  return claimedPasscode ? 'claimed' : 'none';
+}
+
+export async function claimPasscode(passcode: string, env: CfEnv): Promise<{ token: string; expiresIn: number }> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hashHex = await derivePbkdf2Hex(passcode, salt);
+  claimedPasscode = { saltHex: toHex(salt), hashHex };
+  return createToken(env);
+}
+
+export async function verifyPasscode(input: string, env: CfEnv): Promise<boolean> {
   const envPass = getEnvPasscode(env);
   if (envPass.length > 0) {
     const salt = encoder.encode('tvboss24-cf-env-salt-v1');
@@ -167,7 +176,7 @@ async function verifyPasscode(input: string, env: CfEnv): Promise<boolean> {
   return timingSafeEqualBytes(fromHex(candHex), fromHex(claimedPasscode.hashHex));
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -179,7 +188,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function getClientIp(request: Request): string {
+export function getClientIp(request: Request): string {
   return (
     request.headers.get('CF-Connecting-IP') ||
     request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
@@ -187,91 +196,26 @@ function getClientIp(request: Request): string {
   );
 }
 
-export async function onRequest(context: CfContext): Promise<Response> {
-  const { request, env, params } = context;
-  const route = (params.route || '').toLowerCase();
-  const method = request.method.toUpperCase();
-
-  if (route === 'status' && method === 'GET') {
-    return jsonResponse({
-      configured: isConfigured(env),
-      source: getEnvPasscode(env).length > 0 ? 'env' : claimedPasscode ? 'claimed' : 'none',
-    });
-  }
-
-  if (route === 'setup' && method === 'POST') {
-    if (isConfigured(env)) {
-      return jsonResponse({ error: 'পাসওয়ার্ড ইতিমধ্যে সেট করা আছে।' }, 409);
-    }
-    let body: { passcode?: unknown; confirmPasscode?: unknown } = {};
-    try {
-      body = (await request.json()) as { passcode?: unknown; confirmPasscode?: unknown };
-    } catch {
-      return jsonResponse({ error: 'অবৈধ অনুরোধ।' }, 400);
-    }
-    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
-    const confirmPasscode =
-      typeof body.confirmPasscode === 'string' ? body.confirmPasscode.trim() : '';
-
-    if (passcode.length < 4 || passcode.length > 64) {
-      return jsonResponse({ error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' }, 400);
-    }
-    if (passcode !== confirmPasscode) {
-      return jsonResponse({ error: 'দুটি পাসওয়ার্ড এক মেলেনি।' }, 400);
-    }
-
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const hashHex = await derivePbkdf2Hex(passcode, salt);
-    claimedPasscode = { saltHex: toHex(salt), hashHex };
-
-    const tokenData = await createToken(env);
-    return jsonResponse(tokenData, 201);
-  }
-
-  if (route === 'login' && method === 'POST') {
-    const ip = getClientIp(request);
-    const attempt = loginAttempts.get(ip);
-    if (attempt && Date.now() <= attempt.resetAt && attempt.count >= MAX_FAILED_ATTEMPTS) {
-      return jsonResponse(
-        { error: 'অনেকবার ভুল চেষ্টা হয়েছে। ১০ মিনিট পর আবার চেষ্টা করুন।' },
-        429
-      );
-    }
-
-    if (!isConfigured(env)) {
-      return jsonResponse({ error: 'প্রথমে অ্যাডমিন পাসওয়ার্ড সেট করুন।' }, 409);
-    }
-
-    let body: { passcode?: unknown } = {};
-    try {
-      body = (await request.json()) as { passcode?: unknown };
-    } catch {
-      return jsonResponse({ error: 'অবৈধ অনুরোধ।' }, 400);
-    }
-    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
-    if (!passcode || !(await verifyPasscode(passcode, env))) {
-      const now = Date.now();
-      if (!attempt || now > attempt.resetAt) {
-        loginAttempts.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-      } else {
-        loginAttempts.set(ip, { count: attempt.count + 1, resetAt: attempt.resetAt });
-      }
-      return jsonResponse({ error: 'ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।' }, 401);
-    }
-
+export function isRateLimited(ip: string): boolean {
+  const attempt = loginAttempts.get(ip);
+  if (!attempt) return false;
+  if (Date.now() > attempt.resetAt) {
     loginAttempts.delete(ip);
-    const tokenData = await createToken(env);
-    return jsonResponse(tokenData, 200);
+    return false;
   }
+  return attempt.count >= MAX_FAILED_ATTEMPTS;
+}
 
-  if (route === 'verify' && method === 'GET') {
-    const authHeader = request.headers.get('Authorization') || '';
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    if (!match || !(await verifyToken(match[1].trim(), env))) {
-      return jsonResponse({ valid: false }, 401);
-    }
-    return jsonResponse({ valid: true }, 200);
+export function recordFailedAttempt(ip: string): void {
+  const now = Date.now();
+  const attempt = loginAttempts.get(ip);
+  if (!attempt || now > attempt.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+  } else {
+    loginAttempts.set(ip, { count: attempt.count + 1, resetAt: attempt.resetAt });
   }
+}
 
-  return jsonResponse({ error: 'Not found' }, 404);
+export function clearFailedAttempts(ip: string): void {
+  loginAttempts.delete(ip);
 }
