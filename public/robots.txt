@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /sadin120
+Disallow: /api/
+
+Sitemap: https://tvboss24.com/sitemap.xml

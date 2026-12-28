@@ -112,10 +112,15 @@ export function NoticeSection({
           {visiblePills.map((pill) => {
             const isActive = activeCategory === pill.id;
             return (
-              <button
+              <a
                 key={pill.id}
-                type="button"
-                onClick={() => onSelectCategory(isActive ? null : pill.id)}
+                href={isActive ? '/' : `/category/${pill.id}`}
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    onSelectCategory(isActive ? null : pill.id);
+                  }
+                }}
                 className={`px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-[12.5px] sm:text-[13.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-[#E61E1E] text-white shadow-sm'
@@ -123,7 +128,7 @@ export function NoticeSection({
                 }`}
               >
                 {pill.label}
-              </button>
+              </a>
             );
           })}
         </div>

@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
+import {
+  buildDynamicSitemapXml,
+  injectWatchSeoIntoHtml,
+} from './server-lib/sitemapAndMeta.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -220,6 +224,18 @@ async function startServer() {
     res.json({ valid: true });
   });
 
+  // Dynamic XML Sitemap reflecting live Firebase posts + catalog + categories
+  app.get('/sitemap.xml', async (_req: Request, res: Response) => {
+    try {
+      const xml = await buildDynamicSitemapXml();
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(xml);
+    } catch {
+      res.status(500).send('Failed to generate sitemap');
+    }
+  });
+
   if (!IS_PROD) {
     const { createServer } = await import('vite');
     const vite = await createServer({
@@ -230,17 +246,31 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir, { index: false }));
-    app.use((req: Request, res: Response, next: NextFunction) => {
+    app.use(async (req: Request, res: Response, next: NextFunction) => {
       if (req.method !== 'GET' || req.path.startsWith('/api/')) {
         next();
         return;
       }
       const indexPath = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexPath)) {
-        res.sendFile(indexPath);
-      } else {
+      if (!fs.existsSync(indexPath)) {
         res.status(404).send('Build output not found. Run npm run build first.');
+        return;
       }
+
+      if (req.path.startsWith('/watch/')) {
+        try {
+          const slug = req.path.slice('/watch/'.length).replace(/\/+$/, '');
+          const baseHtml = fs.readFileSync(indexPath, 'utf8');
+          const seoHtml = await injectWatchSeoIntoHtml(baseHtml, slug);
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.send(seoHtml);
+          return;
+        } catch {
+          // fallback to standard index.html
+        }
+      }
+
+      res.sendFile(indexPath);
     });
   }
 

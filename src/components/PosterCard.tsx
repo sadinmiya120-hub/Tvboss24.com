@@ -135,10 +135,15 @@ export function PosterCard({ item, onOpen }: PosterCardProps) {
   const variant = item.graphic?.variant;
 
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(item)}
-      className={`group relative w-full aspect-[3/4] rounded-[12px] overflow-hidden bg-black text-left cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E3E50] ${glowClass}`}
+    <a
+      href={`/watch/${item.slug}`}
+      onClick={(e) => {
+        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          onOpen(item);
+        }
+      }}
+      className={`group relative block w-full aspect-[3/4] rounded-[12px] overflow-hidden bg-black text-left cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E3E50] ${glowClass}`}
     >
       {item.image && !imgError ? (
         <img
@@ -213,6 +218,6 @@ export function PosterCard({ item, onOpen }: PosterCardProps) {
           {item.title}
         </p>
       </div>
-    </button>
+    </a>
   );
 }

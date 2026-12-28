@@ -51,23 +51,58 @@ import { AdminAuthGate } from './components/AdminAuthGate';
 import { InfoModal } from './components/InfoModal';
 import { Footer } from './components/Footer';
 import { AdSlot, DirectLinkBanner, useGlobalAdScripts } from './components/AdSlot';
+import { applyPageSeo } from './utils/seo';
 
 const ITEMS_PER_PAGE = 42;
 const ADMIN_SECRET_SLUG = 'sadin120';
 
-function isAdminUrlLocation(): boolean {
-  if (typeof window === 'undefined') return false;
+type ParsedRoute =
+  | { kind: 'admin' }
+  | { kind: 'watch'; slug: string }
+  | { kind: 'category'; categoryId: string }
+  | { kind: 'home'; query: string };
+
+function parseRouteFromLocation(): ParsedRoute {
+  if (typeof window === 'undefined') return { kind: 'home', query: '' };
   const hash = window.location.hash.replace(/^#\/?/, '').trim();
   const path = window.location.pathname.replace(/^\/+|\/+$/g, '').trim();
-  return hash === ADMIN_SECRET_SLUG || path === ADMIN_SECRET_SLUG;
+
+  if (hash === ADMIN_SECRET_SLUG || path === ADMIN_SECRET_SLUG) {
+    return { kind: 'admin' };
+  }
+  if (path.startsWith('watch/')) {
+    const slug = decodeURIComponent(path.slice('watch/'.length)).trim();
+    if (slug) return { kind: 'watch', slug };
+  }
+  if (path.startsWith('category/')) {
+    const categoryId = decodeURIComponent(path.slice('category/'.length)).trim();
+    if (categoryId && CATEGORY_PILLS.some((c) => c.id === categoryId)) {
+      return { kind: 'category', categoryId };
+    }
+  }
+  if (hash) {
+    return { kind: 'watch', slug: decodeURIComponent(hash) };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const query = params.get('q')?.trim() ?? '';
+  return { kind: 'home', query };
+}
+
+function findItemBySlug(items: PosterItem[], slug: string): PosterItem | undefined {
+  return items.find((m) => m.slug === slug);
 }
 
 export default function App() {
+  const initialRoute = useMemo(() => parseRouteFromLocation(), []);
   const [showAdultCategory, setShowAdultCategory] = useState<boolean>(() => loadShowAdult());
-  const [activeCategory, setActiveCategory] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'home' | 'watchlist' | 'detail' | 'admin'>(() =>
-    isAdminUrlLocation() ? 'admin' : 'home'
+  const [activeCategory, setActiveCategory] = useState<string | null>(() =>
+    initialRoute.kind === 'category' ? initialRoute.categoryId : null
   );
+  const [viewMode, setViewMode] = useState<'home' | 'watchlist' | 'detail' | 'admin'>(() => {
+    if (initialRoute.kind === 'admin') return 'admin';
+    if (initialRoute.kind === 'watch') return 'detail';
+    return 'home';
+  });
   // Bearer token held strictly in React state (never stored in localStorage/sessionStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [detailOpenedFromAdmin, setDetailOpenedFromAdmin] = useState<boolean>(false);
@@ -83,11 +118,26 @@ export default function App() {
   const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
   const [quotaPausedUntil, setQuotaPausedUntil] = useState<number>(() => loadQuotaPausedUntil());
   const [syncRetryKey, setSyncRetryKey] = useState<number>(0);
-  const [selectedItemId, setSelectedItemId] = useState<string>(POSTER_CATALOG[0].id);
+  const [selectedItemId, setSelectedItemId] = useState<string>(() => {
+    if (initialRoute.kind === 'watch') {
+      const localMatch =
+        findItemBySlug(loadCustomPosts(), initialRoute.slug) ??
+        findItemBySlug(POSTER_CATALOG, initialRoute.slug);
+      if (localMatch) return localMatch.id;
+    }
+    return POSTER_CATALOG[0].id;
+  });
+  const [pendingWatchSlug, setPendingWatchSlug] = useState<string | null>(() =>
+    initialRoute.kind === 'watch' ? initialRoute.slug : null
+  );
   const [watchlistIds, setWatchlistIds] = useState<string[]>(() => loadWatchlist());
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchInitialQuery, setSearchInitialQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState<boolean>(() =>
+    initialRoute.kind === 'home' && Boolean(initialRoute.query)
+  );
+  const [searchInitialQuery, setSearchInitialQuery] = useState<string>(() =>
+    initialRoute.kind === 'home' ? initialRoute.query : ''
+  );
   const [infoPage, setInfoPage] = useState<InfoPageId>(null);
   const [page, setPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
@@ -300,10 +350,26 @@ export default function App() {
     });
   };
 
+  // Resolve deep-linked /watch/<slug> once Firebase custom posts finish loading
+  useEffect(() => {
+    if (!pendingWatchSlug) return;
+    const match = findItemBySlug(allItems, pendingWatchSlug);
+    if (match) {
+      setSelectedItemId(match.id);
+      setViewMode('detail');
+      setPendingWatchSlug(null);
+    }
+  }, [allItems, pendingWatchSlug]);
+
   const handleSelectCategory = (id: string | null) => {
     setActiveCategory(id);
+    setPendingWatchSlug(null);
     setViewMode('home');
     setPage(1);
+    const nextUrl = id ? `/category/${encodeURIComponent(id)}` : '/';
+    if (window.location.pathname !== nextUrl || window.location.hash) {
+      window.history.pushState({ view: 'home', categoryId: id }, '', nextUrl);
+    }
     if (id === 'adult-18') {
       showToast('নিরাপদ ডেমো মোডে কোনো প্রাপ্তবয়স্ক ছবি দেখানো হয় না');
     }
@@ -320,22 +386,49 @@ export default function App() {
       }
       robotsMeta.content = 'noindex, nofollow';
     } else if (robotsMeta) {
-      robotsMeta.remove();
+      robotsMeta.content = 'index, follow, max-image-preview:large, max-snippet:-1';
     }
   }, [viewMode]);
 
-  // Sync browser/phone Back button & direct secret-link navigation
+  // Keep latest catalog accessible inside popstate/hashchange listener
+  const allItemsRef = useRef(allItems);
+  allItemsRef.current = allItems;
+
+  // Sync browser/phone Back button & direct URL navigation
   useEffect(() => {
     const syncFromLocation = () => {
-      if (isAdminUrlLocation()) {
+      const route = parseRouteFromLocation();
+      if (route.kind === 'admin') {
         setDetailOpenedFromAdmin(false);
+        setPendingWatchSlug(null);
         setViewMode('admin');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (route.kind === 'watch') {
+        const match = findItemBySlug(allItemsRef.current, route.slug);
+        if (match) {
+          setSelectedItemId(match.id);
+          setPendingWatchSlug(null);
+          setViewMode('detail');
+        } else {
+          setPendingWatchSlug(route.slug);
+          setViewMode('detail');
+        }
+      } else if (route.kind === 'category') {
+        setDetailOpenedFromAdmin(false);
+        setPendingWatchSlug(null);
+        setActiveCategory(route.categoryId);
+        setViewMode('home');
+        setPage(1);
       } else {
         setDetailOpenedFromAdmin(false);
+        setPendingWatchSlug(null);
+        setActiveCategory(null);
         setViewMode('home');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (route.query) {
+          setSearchInitialQuery(route.query);
+          setSearchOpen(true);
+        }
       }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     };
     window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', syncFromLocation);
@@ -347,29 +440,32 @@ export default function App() {
 
   const handleGoHome = () => {
     setActiveCategory(null);
+    setPendingWatchSlug(null);
     setDetailOpenedFromAdmin(false);
     setAdminToken(null);
     setViewMode('home');
     setPage(1);
-    const cleanPath =
-      window.location.pathname.replace(/^\/+|\/+$/g, '').trim() === ADMIN_SECRET_SLUG
-        ? '/'
-        : window.location.pathname;
-    if (window.location.hash || cleanPath !== window.location.pathname) {
-      window.history.pushState(null, '', cleanPath + window.location.search);
+    if (window.location.pathname !== '/' || window.location.hash || window.location.search) {
+      window.history.pushState(null, '', '/');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenItem = (item: PosterItem, fromAdmin = false) => {
     setSelectedItemId(item.id);
+    setPendingWatchSlug(null);
     setDetailOpenedFromAdmin(fromAdmin && Boolean(adminToken));
     setViewMode('detail');
-    window.history.pushState({ view: 'detail', id: item.id }, '', `#${item.slug}`);
+    window.history.pushState(
+      { view: 'detail', id: item.id },
+      '',
+      `/watch/${encodeURIComponent(item.slug)}`
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBackFromDetail = () => {
+    setPendingWatchSlug(null);
     if (detailOpenedFromAdmin && adminToken) {
       setDetailOpenedFromAdmin(false);
       setViewMode('admin');
@@ -378,9 +474,8 @@ export default function App() {
     } else {
       setDetailOpenedFromAdmin(false);
       setViewMode('home');
-      if (window.location.hash) {
-        window.history.pushState(null, '', window.location.pathname + window.location.search);
-      }
+      const fallbackUrl = activeCategory ? `/category/${encodeURIComponent(activeCategory)}` : '/';
+      window.history.pushState({ view: 'home', categoryId: activeCategory }, '', fallbackUrl);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -581,6 +676,16 @@ export default function App() {
 
   const selectedItem =
     allItems.find((m) => m.id === selectedItemId) ?? allItems[0] ?? POSTER_CATALOG[0];
+
+  // Dynamically update page title, description, canonical, OpenGraph & Schema.org JSON-LD
+  useEffect(() => {
+    applyPageSeo({
+      viewMode,
+      activeCategory,
+      selectedItem,
+      visibleItems,
+    });
+  }, [viewMode, activeCategory, selectedItem, visibleItems]);
 
   const relatedItems = useMemo(
     () => allItems.filter((m) => m.id !== selectedItem.id).slice(0, 4),

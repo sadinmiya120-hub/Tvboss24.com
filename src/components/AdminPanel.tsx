@@ -6,6 +6,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Globe,
   Image as ImageIcon,
   Layers,
   Lock,
@@ -1962,6 +1963,41 @@ export function AdminPanel({
                   placeholder="যেমন: আজকের নতুন সব পর্ব আপলোড করা হয়েছে।"
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
                 />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3.5 space-y-2">
+              <div className="flex items-center gap-2 text-sky-900 font-bold text-xs sm:text-sm">
+                <Globe className="w-4 h-4 text-[#1289D9]" />
+                <span>SEO ও দ্রুত গুগল ইনডেক্সিং (Sitemap)</span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-700 leading-relaxed">
+                প্রতিটি নতুন পোস্ট পাবলিশ করার সাথে সাথে এই লাইভ সাইটম্যাপ অটোমেটিক আপডেট হয়। Google Search Console-এ একবার সাবমিট করলে গুগল দ্রুত নতুন পোস্ট খুঁজে পাবে:
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="px-2.5 py-1.5 rounded bg-white border border-sky-200 text-xs font-mono text-slate-800 select-all">
+                  https://tvboss24.com/sitemap.xml
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText('https://tvboss24.com/sitemap.xml').catch(() => {});
+                    onToast('Sitemap লিংক কপি হয়েছে!');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 text-xs font-semibold cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>কপি করুন</span>
+                </button>
+                <a
+                  href="https://search.google.com/search-console"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#1289D9] hover:bg-[#0E79C2] text-white text-xs font-semibold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Search Console খুলুন</span>
+                </a>
               </div>
             </div>
 

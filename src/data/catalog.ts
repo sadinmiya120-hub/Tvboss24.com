@@ -1,4 +1,4 @@
-import { CategoryPill, DownloadOption, EpisodeEntry, MediaServer, PosterItem } from '../types/media';
+import type { CategoryPill, DownloadOption, EpisodeEntry, MediaServer, PosterItem } from '../types/media.ts';
 
 export const SITE_CONTACT = {
   brandPrefix: 'Tvboss',
