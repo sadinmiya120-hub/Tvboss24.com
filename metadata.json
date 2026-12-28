@@ -1,0 +1,6 @@
+{
+  "name": "BDBoss24 — Bangla Serial, Natok & Movies",
+  "description": "Daily updated Bengali TV serials, Natok, movies, and cultural shows streaming portal with multi-server playback and channel schedules.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
