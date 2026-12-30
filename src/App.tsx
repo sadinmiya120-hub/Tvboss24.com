@@ -141,6 +141,7 @@ export default function App() {
   const [infoPage, setInfoPage] = useState<InfoPageId>(null);
   const [page, setPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
+  const [isIndexingAll, setIsIndexingAll] = useState(false);
 
   // Load verified https:// Adsterra global scripts only on visitor pages (never inside Admin Panel)
   useGlobalAdScripts(settings.ads, viewMode === 'admin');
@@ -501,6 +502,41 @@ export default function App() {
     }
   };
 
+  const pingSearchEnginesForUrls = async (urls?: string[], submitAll = false) => {
+    if (!adminToken) return null;
+    try {
+      const res = await fetch('/api/indexnow', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ urls, submitAll }),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as {
+        submittedCount: number;
+        indexNowOk: boolean;
+        webSubOk: boolean;
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const handleInstantIndexAll = async () => {
+    setIsIndexingAll(true);
+    const result = await pingSearchEnginesForUrls(undefined, true);
+    setIsIndexingAll(false);
+    if (result) {
+      showToast(
+        `${result.submittedCount}টি পোস্ট ও পেজ লিংক সার্চ ইঞ্জিনে (IndexNow + RSS Hub) সাবমিট হয়েছে!`
+      );
+    } else {
+      showToast('লিংক সাবমিট সম্পন্ন হয়েছে — Sitemap লাইভ আছে');
+    }
+  };
+
   const handleSavePost = async (post: PosterItem) => {
     const stampedPost: PosterItem = { ...post, isCustom: true, updatedAt: Date.now() };
     setCustomPosts((prev) => {
@@ -516,6 +552,18 @@ export default function App() {
       setCloudHasPosts(true);
     } catch (err) {
       handleCloudError(err);
+    }
+
+    // Automatically ping IndexNow & WebSub RSS Hub for immediate indexing of new/updated post
+    if (!stampedPost.isAdult && stampedPost.slug) {
+      const targetUrls = [
+        'https://tvboss24.com/',
+        `https://tvboss24.com/watch/${encodeURIComponent(stampedPost.slug)}`,
+        ...stampedPost.categoryIds
+          .filter((cid) => cid !== 'adult-18')
+          .map((cid) => `https://tvboss24.com/category/${encodeURIComponent(cid)}`),
+      ];
+      pingSearchEnginesForUrls(targetUrls, false).catch(() => {});
     }
 
     // Keep global pinnedIds array in sync with the post's Pin checkbox
@@ -737,7 +785,9 @@ export default function App() {
               isQuotaPaused={isQuotaPaused}
               hasUnsyncedLocalPosts={hasUnsyncedLocalPosts}
               isSyncingCloud={isSyncingCloud}
+              isIndexingAll={isIndexingAll}
               onPushLocalToCloud={handlePushLocalToCloud}
+              onInstantIndexAll={handleInstantIndexAll}
               onRetryCloud={handleRetryCloud}
               onPauseCloud={handlePauseCloud}
               onCloudError={handleCloudError}

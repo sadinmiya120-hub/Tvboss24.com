@@ -5,8 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import {
+  buildDynamicRssXml,
   buildDynamicSitemapXml,
+  injectCollectionSeoIntoHtml,
   injectWatchSeoIntoHtml,
+  pingSearchEngines,
 } from './server-lib/sitemapAndMeta.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -225,15 +228,45 @@ async function startServer() {
   });
 
   // Dynamic XML Sitemap reflecting live Firebase posts + catalog + categories
-  app.get('/sitemap.xml', async (_req: Request, res: Response) => {
+  app.get('/sitemap.xml', async (req: Request, res: Response) => {
     try {
-      const xml = await buildDynamicSitemapXml();
+      const forceFresh = req.query.fresh === '1';
+      const xml = await buildDynamicSitemapXml(forceFresh);
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', forceFresh ? 'no-store' : 'public, max-age=60');
       res.send(xml);
     } catch {
       res.status(500).send('Failed to generate sitemap');
     }
+  });
+
+  // Dynamic RSS 2.0 feed for instant discovery
+  app.get('/rss.xml', async (req: Request, res: Response) => {
+    try {
+      const forceFresh = req.query.fresh === '1';
+      const xml = await buildDynamicRssXml(forceFresh);
+      res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+      res.setHeader('Cache-Control', forceFresh ? 'no-store' : 'public, max-age=60');
+      res.send(xml);
+    } catch {
+      res.status(500).send('Failed to generate RSS feed');
+    }
+  });
+
+  // Authenticated instant indexing ping (IndexNow + WebSub RSS hub)
+  app.post('/api/indexnow', async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!match || !verifySignedToken(match[1].trim())) {
+      res.status(401).json({ error: 'অননুমোদিত অনুরোধ।' });
+      return;
+    }
+    const urls = Array.isArray(req.body?.urls)
+      ? req.body.urls.filter((u: unknown): u is string => typeof u === 'string')
+      : undefined;
+    const submitAll = Boolean(req.body?.submitAll);
+    const result = await pingSearchEngines(urls, submitAll);
+    res.json(result);
   });
 
   if (!IS_PROD) {
@@ -262,6 +295,21 @@ async function startServer() {
           const slug = req.path.slice('/watch/'.length).replace(/\/+$/, '');
           const baseHtml = fs.readFileSync(indexPath, 'utf8');
           const seoHtml = await injectWatchSeoIntoHtml(baseHtml, slug);
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.send(seoHtml);
+          return;
+        } catch {
+          // fallback to standard index.html
+        }
+      }
+
+      if (req.path === '/' || req.path.startsWith('/category/')) {
+        try {
+          const catId = req.path.startsWith('/category/')
+            ? req.path.slice('/category/'.length).replace(/\/+$/, '')
+            : undefined;
+          const baseHtml = fs.readFileSync(indexPath, 'utf8');
+          const seoHtml = await injectCollectionSeoIntoHtml(baseHtml, catId);
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
           res.send(seoHtml);
           return;

@@ -68,7 +68,9 @@ interface AdminPanelProps {
   isQuotaPaused: boolean;
   hasUnsyncedLocalPosts: boolean;
   isSyncingCloud: boolean;
+  isIndexingAll?: boolean;
   onPushLocalToCloud: () => void;
+  onInstantIndexAll?: () => void;
   onRetryCloud: () => void;
   onPauseCloud: () => void;
   onCloudError: (err: unknown) => void;
@@ -177,7 +179,9 @@ export function AdminPanel({
   isQuotaPaused,
   hasUnsyncedLocalPosts,
   isSyncingCloud,
+  isIndexingAll = false,
   onPushLocalToCloud,
+  onInstantIndexAll,
   onRetryCloud,
   onPauseCloud,
   onCloudError,
@@ -194,6 +198,7 @@ export function AdminPanel({
 }: AdminPanelProps) {
   const [tab, setTab] = useState<AdminTab>('upload');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [manageQuery, setManageQuery] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmResetStats, setConfirmResetStats] = useState(false);
@@ -320,6 +325,7 @@ export function AdminPanel({
   const resetForm = () => {
     const t = todayLabel();
     setEditingId(null);
+    setEditingSlug(null);
     setTitle('');
     setShortTitle('');
     setChannelName('Bengali Movies');
@@ -347,6 +353,7 @@ export function AdminPanel({
 
   const loadPostIntoForm = (post: PosterItem) => {
     setEditingId(post.isCustom ? post.id : null);
+    setEditingSlug(post.isCustom ? post.slug : null);
     setTitle(post.title);
     setShortTitle(post.shortTitle);
     setChannelName(post.channelName);
@@ -462,7 +469,10 @@ export function AdminPanel({
     const cleanDuration = duration.trim() || '01:55:00';
     const durSec = parseDurationSec(cleanDuration);
     const id = editingId ?? `custom-${Date.now()}`;
-    const slug = `${cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48) || 'post'}-${Date.now()}`;
+    const slug =
+      editingId && editingSlug
+        ? editingSlug
+        : `${cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48) || 'post'}-${Date.now()}`;
 
     const finalEpisodes: EpisodeEntry[] = episodes
       .filter((ep) => ep.title.trim() || ep.url?.trim() || episodes.length === 1)
@@ -1869,37 +1879,75 @@ export function AdminPanel({
               </div>
             </div>
 
-            <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3.5 space-y-2">
+            <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3.5 space-y-3">
               <div className="flex items-center gap-2 text-sky-900 font-bold text-xs sm:text-sm">
                 <Globe className="w-4 h-4 text-[#1289D9]" />
-                <span>SEO ও দ্রুত গুগল ইনডেক্সিং (Sitemap)</span>
+                <span>SEO ও দ্রুত গুগল / সার্চ ইঞ্জিন ইনডেক্সিং</span>
               </div>
               <p className="text-[11px] sm:text-xs text-slate-700 leading-relaxed">
-                প্রতিটি নতুন পোস্ট পাবলিশ করার সাথে সাথে এই লাইভ সাইটম্যাপ অটোমেটিক আপডেট হয়। Google Search Console-এ একবার সাবমিট করলে গুগল দ্রুত নতুন পোস্ট খুঁজে পাবে:
+                প্রতিটি নতুন পোস্ট পাবলিশ করার সাথে সাথে Sitemap, RSS Feed ও সার্চ ইঞ্জিনে (IndexNow + WebSub) অটোমেটিক সাবমিট হয়। নিচের Sitemap ও RSS লিংক একবার Google Search Console-এ যোগ করুন এবং চাইলে সব পুরনো/নতুন পোস্ট এক ক্লিকে রিসাবমিট করুন:
               </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="px-2.5 py-1.5 rounded bg-white border border-sky-200 text-xs font-mono text-slate-800 select-all">
-                  https://tvboss24.com/sitemap.xml
-                </code>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText('https://tvboss24.com/sitemap.xml').catch(() => {});
-                    onToast('Sitemap লিংক কপি হয়েছে!');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 text-xs font-semibold cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>কপি করুন</span>
-                </button>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="px-2.5 py-1.5 rounded bg-white border border-sky-200 text-xs font-mono text-slate-800 select-all">
+                    https://tvboss24.com/sitemap.xml
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText('https://tvboss24.com/sitemap.xml').catch(() => {});
+                      onToast('Sitemap লিংক কপি হয়েছে!');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 text-xs font-semibold cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Sitemap কপি</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="px-2.5 py-1.5 rounded bg-white border border-sky-200 text-xs font-mono text-slate-800 select-all">
+                    https://tvboss24.com/rss.xml
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText('https://tvboss24.com/rss.xml').catch(() => {});
+                      onToast('RSS Feed লিংক কপি হয়েছে!');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 text-xs font-semibold cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>RSS কপি</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {onInstantIndexAll && (
+                  <button
+                    type="button"
+                    disabled={isIndexingAll}
+                    onClick={onInstantIndexAll}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>
+                      {isIndexingAll
+                        ? 'সব পোস্ট সাবমিট হচ্ছে...'
+                        : 'সব পোস্ট এখনই ইনডেক্স পিং করুন'}
+                    </span>
+                  </button>
+                )}
                 <a
                   href="https://search.google.com/search-console"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#1289D9] hover:bg-[#0E79C2] text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#1289D9] hover:bg-[#0E79C2] text-white text-xs font-semibold"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Search Console খুলুন</span>
+                  <span>Google Search Console খুলুন</span>
                 </a>
               </div>
             </div>

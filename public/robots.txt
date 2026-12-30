@@ -3,4 +3,18 @@ Allow: /
 Disallow: /sadin120
 Disallow: /api/
 
+User-agent: Googlebot
+Allow: /
+Disallow: /sadin120
+Disallow: /api/
+
+User-agent: Googlebot-Image
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+Disallow: /sadin120
+Disallow: /api/
+
 Sitemap: https://tvboss24.com/sitemap.xml
+Sitemap: https://tvboss24.com/rss.xml
