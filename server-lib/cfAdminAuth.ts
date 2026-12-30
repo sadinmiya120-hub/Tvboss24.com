@@ -21,9 +21,17 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 // Runtime fallback signing key in isolate memory when SESSION_SECRET is unset
-const runtimeFallbackSecret = crypto.getRandomValues(new Uint8Array(32));
+// Must be initialized lazily inside a request handler (Cloudflare forbids RNG in global scope)
+let runtimeFallbackSecret: Uint8Array | null = null;
 let claimedPasscode: StoredPbkdf2 | null = null;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function getRuntimeFallbackSecret(): Uint8Array {
+  if (!runtimeFallbackSecret) {
+    runtimeFallbackSecret = crypto.getRandomValues(new Uint8Array(32));
+  }
+  return runtimeFallbackSecret;
+}
 
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes)
@@ -91,7 +99,7 @@ async function derivePbkdf2Hex(passcode: string, saltBytes: Uint8Array): Promise
 async function getSigningKey(env: CfEnv): Promise<CryptoKey> {
   const rawSecret = env.SESSION_SECRET?.trim()
     ? encoder.encode(env.SESSION_SECRET.trim())
-    : runtimeFallbackSecret;
+    : getRuntimeFallbackSecret();
   return crypto.subtle.importKey(
     'raw',
     rawSecret as BufferSource,
