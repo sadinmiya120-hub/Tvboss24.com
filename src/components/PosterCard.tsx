@@ -5,6 +5,9 @@ import { PosterItem } from '../types/media';
 interface PosterCardProps {
   item: PosterItem;
   onOpen: (item: PosterItem) => void;
+  compact?: boolean;
+  variant?: 'default' | 'compact' | 'related';
+  showHoverDownload?: boolean;
 }
 
 function BroadcastArt({ item }: { item: PosterItem }) {
@@ -124,13 +127,25 @@ function BroadcastArt({ item }: { item: PosterItem }) {
   );
 }
 
-export function PosterCard({ item, onOpen }: PosterCardProps) {
+export function PosterCard({
+  item,
+  onOpen,
+  compact = false,
+  variant: cardVariant,
+  showHoverDownload = false,
+}: PosterCardProps) {
   const [imgError, setImgError] = useState(false);
+  const isRelated = cardVariant === 'related';
+  const isCompact = compact || cardVariant === 'compact';
 
   const glowClass =
     item.glow === 'red'
-      ? 'border-b-[3px] border-[#FF0000] shadow-[0_6px_14px_-2px_rgba(255,0,0,0.68)]'
-      : 'border-b-[3px] border-[#0022FF] shadow-[0_6px_14px_-2px_rgba(0,40,255,0.68)]';
+      ? 'border-b-[3px] border-[#FF0000] shadow-[0_5px_12px_-2px_rgba(255,0,0,0.62)]'
+      : 'border-b-[3px] border-[#0022FF] shadow-[0_5px_12px_-2px_rgba(0,40,255,0.62)]';
+
+  const frameClass = isRelated
+    ? 'aspect-[6/5] rounded-[8px]'
+    : 'aspect-[3/4] rounded-[12px]';
 
   const variant = item.graphic?.variant;
 
@@ -143,7 +158,7 @@ export function PosterCard({ item, onOpen }: PosterCardProps) {
           onOpen(item);
         }
       }}
-      className={`group relative block w-full aspect-[3/4] rounded-[12px] overflow-hidden bg-black text-left cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E3E50] ${glowClass}`}
+      className={`group relative block w-full ${frameClass} overflow-hidden bg-black text-left cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E3E50] ${glowClass}`}
     >
       {item.image && !imgError ? (
         <img
@@ -207,12 +222,29 @@ export function PosterCard({ item, onOpen }: PosterCardProps) {
         </span>
       )}
 
-      {/* Deep black bottom scrim + bold centered white title overlay inside poster */}
-      <div className="absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-t from-black via-black/82 to-transparent pointer-events-none" />
+      {/* Optional Download Now hover ribbon matching reference related posts grid */}
+      {showHoverDownload && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center bg-gradient-to-r from-[#0B3C63]/85 via-[#0284C7]/90 to-[#0B3C63]/85 py-1.5 shadow-md">
+          <span className="text-white text-[11px] sm:text-xs font-extrabold tracking-wide drop-shadow">
+            Download Now
+          </span>
+        </div>
+      )}
 
-      <div className="absolute inset-x-0 bottom-0 p-2 sm:p-2.5 text-center">
+      {/* Deep black bottom scrim + bold centered white title overlay inside poster */}
+      <div
+        className={`absolute inset-x-0 bottom-0 ${isCompact ? 'h-[62%]' : isRelated ? 'h-[60%]' : 'h-[56%]'} bg-gradient-to-t from-black via-black/82 to-transparent pointer-events-none`}
+      />
+
+      <div className={`absolute inset-x-0 bottom-0 ${isCompact || isRelated ? 'p-1.5 sm:p-2' : 'p-2 sm:p-2.5'} text-center`}>
         <p
-          className="text-white font-semibold text-[12.5px] sm:text-[13px] lg:text-[12.5px] leading-[1.3] line-clamp-4"
+          className={`text-white font-semibold leading-[1.24] ${
+            isCompact
+              ? 'text-[10px] sm:text-[10.5px] line-clamp-4'
+              : isRelated
+                ? 'text-[10.5px] sm:text-[11px] line-clamp-3'
+                : 'text-[12.5px] sm:text-[13px] lg:text-[12.5px] line-clamp-4'
+          }`}
           style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
         >
           {item.title}

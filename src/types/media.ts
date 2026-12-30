@@ -26,6 +26,18 @@ export interface DownloadOption {
   url?: string;
 }
 
+export interface DownloadLinkItem {
+  id: string;
+  label: string;
+  url?: string;
+}
+
+export interface DownloadGroup {
+  id: string;
+  title: string;
+  links: DownloadLinkItem[];
+}
+
 export interface EpisodeEntry {
   number: number;
   title: string;
@@ -79,6 +91,11 @@ export interface PosterItem {
   views: number;
   synopsis: string;
   episodes: EpisodeEntry[];
+  screenshotImage?: string;
+  mediaFileName?: string;
+  mediaFileSize?: string;
+  mediaResolution?: string;
+  downloadGroups?: DownloadGroup[];
   customServers?: MediaServer[];
   customDownloads?: DownloadOption[];
   updatedAt?: number;

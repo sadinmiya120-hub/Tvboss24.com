@@ -688,7 +688,12 @@ export default function App() {
   }, [viewMode, activeCategory, selectedItem, visibleItems]);
 
   const relatedItems = useMemo(
-    () => allItems.filter((m) => m.id !== selectedItem.id).slice(0, 4),
+    () => allItems.filter((m) => m.id !== selectedItem.id).slice(0, 8),
+    [allItems, selectedItem]
+  );
+
+  const recentSidebarItems = useMemo(
+    () => allItems.filter((m) => m.id !== selectedItem.id).slice(0, 12),
     [allItems, selectedItem]
   );
 
@@ -762,7 +767,10 @@ export default function App() {
         ) : viewMode === 'detail' ? (
           <DetailView
             item={selectedItem}
+            recentPosts={recentSidebarItems}
             related={relatedItems}
+            settings={settings}
+            showAdultCategory={showAdultCategory}
             watchlistIds={watchlistIds}
             hasCustomThumbnail={Boolean(customThumbnails[selectedItem.id])}
             canEditThumbnail={detailOpenedFromAdmin && Boolean(adminToken)}
@@ -770,6 +778,9 @@ export default function App() {
             onBack={handleBackFromDetail}
             onOpenItem={(item) => handleOpenItem(item, detailOpenedFromAdmin)}
             onToggleSave={handleToggleSave}
+            onToggleAdult={handleToggleAdult}
+            onCopyPhone={handleCopyPhone}
+            onJoinTelegram={() => setInfoPage('telegram')}
             onUploadThumbnail={handleUploadThumbnail}
             onResetThumbnail={handleResetThumbnail}
           />

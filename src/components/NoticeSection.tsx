@@ -7,6 +7,7 @@ interface NoticeSectionProps {
   settings: SiteSettings;
   showAdultCategory: boolean;
   activeCategory: string | null;
+  showCategoryPills?: boolean;
   onToggleAdult: () => void;
   onSelectCategory: (id: string | null) => void;
   onCopyPhone: (phone: string) => void;
@@ -16,6 +17,7 @@ export function NoticeSection({
   settings,
   showAdultCategory,
   activeCategory,
+  showCategoryPills = true,
   onToggleAdult,
   onSelectCategory,
   onCopyPhone,
@@ -25,7 +27,7 @@ export function NoticeSection({
   const isDefaultHeadline = !customHeadline || customHeadline === DEFAULT_NOTICE_HEADLINE;
 
   return (
-    <section className="bg-white pt-3 pb-4 px-3 sm:px-6 lg:px-8">
+    <section className={`bg-white pt-3 ${showCategoryPills ? 'pb-4' : 'pb-2'} px-3 sm:px-6 lg:px-8`}>
       <div className="max-w-[1320px] mx-auto text-center">
         {/* Multi-colored Bengali headline — switches seamlessly to admin-edited headline */}
         {isDefaultHeadline ? (
@@ -108,30 +110,32 @@ export function NoticeSection({
         </div>
 
         {/* Dark slate capsule category pills cloud — wider balanced rows on desktop */}
-        <div className="max-w-[1160px] mx-auto flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-          {visiblePills.map((pill) => {
-            const isActive = activeCategory === pill.id;
-            return (
-              <a
-                key={pill.id}
-                href={isActive ? '/' : `/category/${pill.id}`}
-                onClick={(e) => {
-                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                    e.preventDefault();
-                    onSelectCategory(isActive ? null : pill.id);
-                  }
-                }}
-                className={`px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-[12.5px] sm:text-[13.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  isActive
-                    ? 'bg-[#E61E1E] text-white shadow-sm'
-                    : 'bg-[#2C3E50] hover:bg-[#1E2B37] text-white'
-                }`}
-              >
-                {pill.label}
-              </a>
-            );
-          })}
-        </div>
+        {showCategoryPills && (
+          <div className="max-w-[1160px] mx-auto flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
+            {visiblePills.map((pill) => {
+              const isActive = activeCategory === pill.id;
+              return (
+                <a
+                  key={pill.id}
+                  href={isActive ? '/' : `/category/${pill.id}`}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      onSelectCategory(isActive ? null : pill.id);
+                    }
+                  }}
+                  className={`px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-[12.5px] sm:text-[13.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#E61E1E] text-white shadow-sm'
+                      : 'bg-[#2C3E50] hover:bg-[#1E2B37] text-white'
+                  }`}
+                >
+                  {pill.label}
+                </a>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );

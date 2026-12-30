@@ -2,6 +2,7 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 're
 import {
   Activity,
   ArrowLeft,
+  Camera,
   Copy,
   Download,
   Edit3,
@@ -22,9 +23,11 @@ import {
   Trash2,
   Upload,
   Users,
+  Zap,
 } from 'lucide-react';
 import {
   AdSettings,
+  DownloadGroup,
   DownloadOption,
   EpisodeEntry,
   GlowColor,
@@ -129,6 +132,27 @@ const createEmptyServers = (): MediaServer[] =>
 
 const createEmptyDownloads = (): DownloadOption[] =>
   DOWNLOAD_OPTIONS.map((d) => ({ ...d, url: '' }));
+
+const createDefaultDownloadGroups = (): DownloadGroup[] => [
+  {
+    id: `grp-720-${Date.now()}`,
+    title: 'Download Link 720p (1.2GB)',
+    links: [
+      { id: 'lnk-720-1', label: '1 Click Download Links (All Time Work)', url: '' },
+      { id: 'lnk-720-2', label: 'High Speed Download Links (Gdrive)', url: '' },
+      { id: 'lnk-720-3', label: 'Extra Multiple Download Link', url: '' },
+    ],
+  },
+  {
+    id: `grp-480-${Date.now() + 1}`,
+    title: 'Download Link 480p (600MB)',
+    links: [
+      { id: 'lnk-480-1', label: '1 Click Download Links (All Time Work)', url: '' },
+      { id: 'lnk-480-2', label: 'High Speed Download Links (Gdrive)', url: '' },
+      { id: 'lnk-480-3', label: 'Extra Multiple Download Link', url: '' },
+    ],
+  },
+];
 
 const createEmptyEpisodes = (dateStr: string): EpisodeEntry[] => [
   {
@@ -262,8 +286,15 @@ export function AdminPanel({
   const [isPinned, setIsPinned] = useState(false);
   const [image, setImage] = useState('');
   const [thumbnail, setThumbnail] = useState('');
+  const [screenshotImage, setScreenshotImage] = useState('');
+  const [mediaFileName, setMediaFileName] = useState('');
+  const [mediaFileSize, setMediaFileSize] = useState('1.2 GB');
+  const [mediaResolution, setMediaResolution] = useState('1280x720');
   const [synopsis, setSynopsis] = useState('');
   const [servers, setServers] = useState<MediaServer[]>(() => createEmptyServers());
+  const [downloadGroups, setDownloadGroups] = useState<DownloadGroup[]>(() =>
+    createDefaultDownloadGroups()
+  );
   const [downloads, setDownloads] = useState<DownloadOption[]>(() => createEmptyDownloads());
   const [episodes, setEpisodes] = useState<EpisodeEntry[]>(() => createEmptyEpisodes(todayLabel()));
 
@@ -283,7 +314,7 @@ export function AdminPanel({
   }, [settings]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const playerThumbInputRef = useRef<HTMLInputElement>(null);
+  const screenshotInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const resetForm = () => {
@@ -303,8 +334,13 @@ export function AdminPanel({
     setIsPinned(false);
     setImage('');
     setThumbnail('');
+    setScreenshotImage('');
+    setMediaFileName('');
+    setMediaFileSize('1.2 GB');
+    setMediaResolution('1280x720');
     setSynopsis('');
     setServers(createEmptyServers());
+    setDownloadGroups(createDefaultDownloadGroups());
     setDownloads(createEmptyDownloads());
     setEpisodes(createEmptyEpisodes(t));
   };
@@ -325,12 +361,41 @@ export function AdminPanel({
     setIsPinned(Boolean(post.isPinned || pinnedIds.includes(post.id)));
     setImage(post.image ?? '');
     setThumbnail(post.thumbnail ?? '');
+    setScreenshotImage(post.screenshotImage ?? '');
+    setMediaFileName(post.mediaFileName ?? '');
+    setMediaFileSize(post.mediaFileSize ?? '1.2 GB');
+    setMediaResolution(
+      post.mediaResolution ??
+        (post.quality.includes('1080') ? '1920x1080' : post.quality.includes('720') ? '1280x720' : '854x480')
+    );
     setSynopsis(post.synopsis);
     setServers(
       post.customServers && post.customServers.length > 0
         ? post.customServers
         : createEmptyServers()
     );
+    if (post.downloadGroups && post.downloadGroups.length > 0) {
+      setDownloadGroups(
+        post.downloadGroups.map((g) => ({
+          ...g,
+          links: g.links.map((l) => ({ ...l })),
+        }))
+      );
+    } else if (post.customDownloads && post.customDownloads.length > 0) {
+      setDownloadGroups(
+        post.customDownloads.map((opt, idx) => ({
+          id: opt.id || `grp-${idx}-${Date.now()}`,
+          title: `Download Link ${opt.resolution || opt.label} (${opt.size})`,
+          links: [
+            { id: `${opt.id}-1`, label: opt.label || '1 Click Download Links (All Time Work)', url: opt.url ?? '' },
+            { id: `${opt.id}-2`, label: 'High Speed Download Links (Gdrive)', url: opt.url ?? '' },
+            { id: `${opt.id}-3`, label: 'Extra Multiple Download Link', url: opt.url ?? '' },
+          ],
+        }))
+      );
+    } else {
+      setDownloadGroups(createDefaultDownloadGroups());
+    }
     setDownloads(
       post.customDownloads && post.customDownloads.length > 0
         ? post.customDownloads
@@ -354,7 +419,6 @@ export function AdminPanel({
     );
   };
 
-  // Compress uploaded poster or player thumbnail safely for localStorage
   const handlePosterFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -367,11 +431,11 @@ export function AdminPanel({
       setImage(dataUrl);
       onToast('পোস্টার থাম্বনেইল আপলোড হয়েছে!');
     } catch {
-      onToast('ছবি প্রসেস করতে সমস্যা হয়েছে');
+      onToast('ছবিটি প্রসেস করতে সমস্যা হয়েছে');
     }
   };
 
-  const handlePlayerThumbFile = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleScreenshotFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !file.type.startsWith('image/')) {
@@ -379,11 +443,11 @@ export function AdminPanel({
       return;
     }
     try {
-      const dataUrl = await compressImageFile(file, 720, 0.8);
-      setThumbnail(dataUrl);
-      onToast('প্লেয়ার থাম্বনেইল আপলোড হয়েছে!');
+      const dataUrl = await compressImageFile(file, 900, 0.78);
+      setScreenshotImage(dataUrl);
+      onToast('Screenshot শিট আপলোড হয়েছে!');
     } catch {
-      onToast('ছবি প্রসেস করতে সমস্যা হয়েছে');
+      onToast('Screenshot ছবি প্রসেস করতে সমস্যা হয়েছে');
     }
   };
 
@@ -428,6 +492,10 @@ export function AdminPanel({
       isPinned,
       image: image.trim() || undefined,
       thumbnail: thumbnail.trim() || undefined,
+      screenshotImage: screenshotImage.trim() || undefined,
+      mediaFileName: mediaFileName.trim() || undefined,
+      mediaFileSize: mediaFileSize.trim() || undefined,
+      mediaResolution: mediaResolution.trim() || undefined,
       graphic: image.trim()
         ? undefined
         : {
@@ -454,10 +522,37 @@ export function AdminPanel({
                 durationSec: durSec,
               },
             ],
+      downloadGroups: downloadGroups
+        .filter((g) => g.title.trim() || g.links.some((l) => l.label.trim() || l.url?.trim()))
+        .map((g) => ({
+          id: g.id,
+          title: g.title.trim() || 'Download Link',
+          links: g.links
+            .filter((l) => l.label.trim() || l.url?.trim())
+            .map((l) => ({
+              id: l.id,
+              label: l.label.trim() || '1 Click Download Links (All Time Work)',
+              url: l.url?.trim() || '',
+            })),
+        })),
       customServers: servers.map((s) => ({ ...s, url: s.url?.trim() || '' })),
-      customDownloads: downloads
-        .filter((d) => d.label.trim() || d.url?.trim())
-        .map((d) => ({ ...d, url: d.url?.trim() || '' })),
+      customDownloads: downloadGroups.length > 0
+        ? downloadGroups.map((g, idx) => {
+            const sizeMatch = g.title.match(/\(([^)]+)\)/);
+            const resMatch = g.title.match(/(\d{3,4}p|4K|HD)/i);
+            const firstUrl = g.links.find((l) => l.url?.trim())?.url?.trim() || '';
+            return {
+              id: `dl-sync-${idx}-${g.id}`,
+              label: g.title.trim() || `Download Group ${idx + 1}`,
+              resolution: resMatch?.[1] || quality,
+              format: fileType === 'Zip' ? 'ZIP' : 'MKV / MP4',
+              size: sizeMatch?.[1] || mediaFileSize.trim() || '1.2GB',
+              url: firstUrl,
+            };
+          })
+        : downloads
+            .filter((d) => d.label.trim() || d.url?.trim())
+            .map((d) => ({ ...d, url: d.url?.trim() || '' })),
       updatedAt: Date.now(),
     };
 
@@ -808,7 +903,7 @@ export function AdminPanel({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">তারিখ</label>
                       <input
@@ -840,119 +935,53 @@ export function AdminPanel({
                         <option value="HD">HD</option>
                       </select>
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">দৈর্ঘ্য</label>
+                  </div>
+
+                  {/* Poster Thumbnail Photo (upload or URL) */}
+                  <div className="p-3.5 rounded-lg border border-dashed border-[#2E3E50]/35 bg-slate-50 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-[#2E3E50]">
+                          পোস্টার থাম্বনেইল (Poster Thumbnail Photo)
+                        </label>
+                        <p className="text-[11px] text-slate-500">
+                          ডিভাইস থেকে সরাসরি থাম্বনেইল ছবি আপলোড করুন অথবা ছবির লিংক দিন
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="text"
-                        value={duration}
-                        onChange={(e) => setDuration(e.target.value)}
-                        placeholder="02:05:00"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                        value={image}
+                        onChange={(e) => setImage(e.target.value)}
+                        placeholder="https://example.com/poster-thumbnail.jpg"
+                        className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
                       />
-                    </div>
-                  </div>
-
-                  {/* Dedicated Thumbnail Upload section */}
-                  <div className="p-4 rounded-xl bg-slate-50 border-2 border-dashed border-slate-300 space-y-4">
-                    <div>
-                      <label className="block text-sm font-bold text-[#2E3E50] mb-1">
-                        পোস্টার থাম্বনেইল (Poster Thumbnail Photo)
-                      </label>
-                      <p className="text-xs text-slate-500 mb-2.5">
-                        ডিভাইস থেকে সরাসরি থাম্বনেইল ছবি আপলোড করুন অথবা ছবির লিংক দিন
-                      </p>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          value={image}
-                          onChange={(e) => setImage(e.target.value)}
-                          placeholder="https://example.com/poster-thumbnail.jpg"
-                          className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                        />
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept="image/*"
-                          onChange={handlePosterFile}
-                          className="hidden"
-                        />
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePosterFile}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#E61E1E] hover:bg-[#B81414] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>থাম্বনেইল আপলোড</span>
+                      </button>
+                      {image && (
                         <button
                           type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#E61E1E] hover:bg-[#C81818] text-white text-sm font-semibold whitespace-nowrap cursor-pointer"
+                          onClick={() => setImage('')}
+                          className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                         >
-                          <ImageIcon className="w-4 h-4" />
-                          <span>থাম্বনেইল আপলোড</span>
+                          মুছুন
                         </button>
-                        {image && (
-                          <button
-                            type="button"
-                            onClick={() => setImage('')}
-                            className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                          >
-                            মুছুন
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="pt-3 border-t border-slate-200">
-                      <label className="block text-xs font-bold text-[#2E3E50] mb-1">
-                        ভিডিও প্লেয়ার থাম্বনেইল (16:9 ব্যানার — ঐচ্ছিক)
-                      </label>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          value={thumbnail}
-                          onChange={(e) => setThumbnail(e.target.value)}
-                          placeholder="আলাদা প্লেয়ার থাম্বনেইল লিংক (খালি রাখলে পোস্টারটিই ব্যবহৃত হবে)"
-                          className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                        />
-                        <input
-                          ref={playerThumbInputRef}
-                          type="file"
-                          accept="image/*"
-                          onChange={handlePlayerThumbFile}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => playerThumbInputRef.current?.click()}
-                          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2E3E50] hover:bg-[#1E2B37] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          <span>প্লেয়ার ছবি আপলোড</span>
-                        </button>
-                        {thumbnail && (
-                          <button
-                            type="button"
-                            onClick={() => setThumbnail('')}
-                            className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                          >
-                            মুছুন
-                          </button>
-                        )}
-                      </div>
-                      {thumbnail && (
-                        <div className="mt-2.5 w-full max-w-[260px] aspect-[16/9] rounded-lg overflow-hidden border border-slate-300 bg-black">
-                          <img src={thumbnail} alt="Player thumbnail preview" className="w-full h-full object-cover" />
-                        </div>
                       )}
                     </div>
-                  </div>
-
-                  {/* Synopsis */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      বিস্তারিত বিবরণ (Synopsis)
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={synopsis}
-                      onChange={(e) => setSynopsis(e.target.value)}
-                      placeholder="মুভি বা সিরিয়াল সম্পর্কে বিস্তারিত তথ্য লিখুন..."
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                    />
                   </div>
 
                   {/* Categories Multi-Select */}
@@ -1043,200 +1072,285 @@ export function AdminPanel({
                 </div>
               </div>
 
-              {/* 5 Server Links Card */}
-              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-                <h2 className="text-base font-bold text-[#2E3E50] border-b border-slate-100 pb-2">
-                  সার্ভার ও স্ট্রিম লিংক (Server 1–5)
-                </h2>
-                <div className="space-y-2.5">
-                  {servers.map((srv, idx) => (
-                    <div key={srv.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                      <input
-                        type="text"
-                        value={srv.label}
-                        onChange={(e) =>
-                          setServers((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item))
-                          )
-                        }
-                        placeholder="Server Label"
-                        className="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                      />
-                      <input
-                        type="url"
-                        value={srv.url ?? ''}
-                        onChange={(e) =>
-                          setServers((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, url: e.target.value } : item))
-                          )
-                        }
-                        placeholder={`https://... (${srv.name} লিংক দিন)`}
-                        className="sm:col-span-8 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+              {/* Screenshot Contact Sheet & MPC-HC File Info Card (matches Detail Page Screenshot section) */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#2E3E50] text-white">
+                      <Camera className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <h2 className="text-base font-bold text-[#2E3E50] leading-tight">
+                        Screenshot ও ফাইল তথ্য (MPC-HC সেকশন)
+                      </h2>
+                      <p className="text-[11px] text-slate-500">
+                        খালি রাখলে দ্বিতীয় পেজে পোস্টার থেকেই অটোমেটিক Screenshot প্রিভিউ শিট তৈরি হবে
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      File Name (ফাইলের নাম)
+                    </label>
+                    <input
+                      type="text"
+                      value={mediaFileName}
+                      onChange={(e) => setMediaFileName(e.target.value)}
+                      placeholder="Bhramastra.S01.mkv"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      File Size (সাইজ)
+                    </label>
+                    <input
+                      type="text"
+                      value={mediaFileSize}
+                      onChange={(e) => setMediaFileSize(e.target.value)}
+                      placeholder="1.2 GB"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Resolution (রেজোলিউশন)
+                    </label>
+                    <input
+                      type="text"
+                      value={mediaResolution}
+                      onChange={(e) => setMediaResolution(e.target.value)}
+                      placeholder="1920x1080"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-[#2E3E50]">
+                    Screenshot কোলাজ/ছবি (ঐচ্ছিক — URL দিন অথবা ছবি আপলোড করুন)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={screenshotImage}
+                      onChange={(e) => setScreenshotImage(e.target.value)}
+                      placeholder="https://example.com/screenshot-sheet.jpg"
+                      className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                    />
+                    <input
+                      ref={screenshotInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleScreenshotFile}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => screenshotInputRef.current?.click()}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#2E3E50] hover:bg-[#1E2B37] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Screenshot আপলোড</span>
+                    </button>
+                    {screenshotImage && (
+                      <button
+                        type="button"
+                        onClick={() => setScreenshotImage('')}
+                        className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        মুছুন
+                      </button>
+                    )}
+                  </div>
+                  {screenshotImage && (
+                    <div className="mt-2 w-full max-w-[420px] rounded-lg overflow-hidden border border-slate-300 bg-black">
+                      <img
+                        src={screenshotImage}
+                        alt="Screenshot contact sheet preview"
+                        className="w-full h-auto object-contain"
                       />
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
 
-              {/* Download Links Card */}
-              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <h2 className="text-base font-bold text-[#2E3E50]">
-                    ডাউনলোড লিংকসমূহ (Download Links)
-                  </h2>
+              {/* Glossy Red Download Link Groups Card (matches Detail Page Download Section) */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <div>
+                    <h2 className="text-base font-bold text-[#2E3E50]">
+                      লাল বাটন ডাউনলোড লিংক গ্রুপ (Download Link Groups)
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      দ্বিতীয় পেজে যেভাবে লাল ⚡ বাটন ও তার নিচে নীল লিংক দেখাবে, ঠিক সেভাবেই এখানে সাজান
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
-                      setDownloads((prev) => [
+                      setDownloadGroups((prev) => [
                         ...prev,
                         {
-                          id: `dl-${Date.now()}`,
-                          label: '720p HD Direct',
-                          resolution: '720p HD',
-                          format: 'MP4',
-                          size: '450 MB',
-                          url: '',
+                          id: `grp-${Date.now()}`,
+                          title: 'Download Link 1080p (2.4GB)',
+                          links: [
+                            { id: `lnk-${Date.now()}-1`, label: '1 Click Download Links (All Time Work)', url: '' },
+                            { id: `lnk-${Date.now()}-2`, label: 'High Speed Download Links (Gdrive)', url: '' },
+                            { id: `lnk-${Date.now()}-3`, label: 'Extra Multiple Download Link', url: '' },
+                          ],
                         },
                       ])
                     }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2E3E50] text-white text-xs font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-white text-xs font-semibold cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>লিংক যোগ করুন</span>
+                    <span>নতুন কোয়ালিটি গ্রুপ</span>
                   </button>
                 </div>
 
-                <div className="space-y-2.5">
-                  {downloads.map((dl, idx) => (
+                <div className="space-y-4">
+                  {downloadGroups.map((group, gIdx) => (
                     <div
-                      key={dl.id}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2.5 rounded-lg bg-slate-50 border border-slate-200"
+                      key={group.id}
+                      className="rounded-xl border border-rose-200 bg-rose-50/40 p-3.5 sm:p-4 space-y-3"
                     >
-                      <input
-                        type="text"
-                        value={dl.label}
-                        onChange={(e) =>
-                          setDownloads((prev) =>
-                            prev.map((d, i) => (i === idx ? { ...d, label: e.target.value } : d))
-                          )
-                        }
-                        placeholder="লেবেল (যেমন: 720p Zip)"
-                        className="sm:col-span-3 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={dl.size}
-                        onChange={(e) =>
-                          setDownloads((prev) =>
-                            prev.map((d, i) => (i === idx ? { ...d, size: e.target.value } : d))
-                          )
-                        }
-                        placeholder="সাইজ (480 MB)"
-                        className="sm:col-span-2 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
-                      />
-                      <input
-                        type="url"
-                        value={dl.url ?? ''}
-                        onChange={(e) =>
-                          setDownloads((prev) =>
-                            prev.map((d, i) => (i === idx ? { ...d, url: e.target.value } : d))
-                          )
-                        }
-                        placeholder="https://download-link..."
-                        className="sm:col-span-6 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setDownloads((prev) => prev.filter((_, i) => i !== idx))}
-                        aria-label="Remove download link"
-                        className="sm:col-span-1 p-1.5 rounded text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {/* Group Pill Title Editor + Live Red Pill Preview */}
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 justify-between">
+                        <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+                          <span className="inline-flex items-center justify-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-[#FF3B5C] via-[#E11D48] to-[#9F1239] text-white text-[11px] font-bold shadow-sm whitespace-nowrap shrink-0">
+                            <Zap className="w-3 h-3 text-[#FDE047] fill-[#FDE047]" />
+                            <span>গ্রুপ {gIdx + 1}</span>
+                            <Zap className="w-3 h-3 text-[#FDE047] fill-[#FDE047]" />
+                          </span>
+                          <input
+                            type="text"
+                            value={group.title}
+                            onChange={(e) =>
+                              setDownloadGroups((prev) =>
+                                prev.map((g, i) => (i === gIdx ? { ...g, title: e.target.value } : g))
+                              )
+                            }
+                            placeholder="যেমন: Download Link 720p (1.2GB)"
+                            className="flex-1 px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#E11D48]"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDownloadGroups((prev) =>
+                                prev.map((g, i) =>
+                                  i === gIdx
+                                    ? {
+                                        ...g,
+                                        links: [
+                                          ...g.links,
+                                          {
+                                            id: `lnk-${Date.now()}`,
+                                            label: 'Extra Mirror Download Link',
+                                            url: '',
+                                          },
+                                        ],
+                                      }
+                                    : g
+                                )
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2E3E50] hover:bg-[#1E2B37] text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>লিংক যোগ</span>
+                          </button>
+                          {downloadGroups.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDownloadGroups((prev) => prev.filter((_, i) => i !== gIdx))
+                              }
+                              aria-label="Remove download group"
+                              className="p-1.5 rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Mirror Links Inside This Group */}
+                      <div className="space-y-2">
+                        {group.links.map((lnk, lIdx) => (
+                          <div
+                            key={lnk.id}
+                            className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-slate-200"
+                          >
+                            <input
+                              type="text"
+                              value={lnk.label}
+                              onChange={(e) =>
+                                setDownloadGroups((prev) =>
+                                  prev.map((g, i) =>
+                                    i === gIdx
+                                      ? {
+                                          ...g,
+                                          links: g.links.map((item, j) =>
+                                            j === lIdx ? { ...item, label: e.target.value } : item
+                                          ),
+                                        }
+                                      : g
+                                  )
+                                )
+                              }
+                              placeholder="লিংকের নাম (যেমন: 1 Click Download Links)"
+                              className="sm:col-span-5 px-2.5 py-1.5 rounded border border-slate-300 text-xs font-semibold text-[#1D4E89] focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                            />
+                            <input
+                              type="url"
+                              value={lnk.url ?? ''}
+                              onChange={(e) =>
+                                setDownloadGroups((prev) =>
+                                  prev.map((g, i) =>
+                                    i === gIdx
+                                      ? {
+                                          ...g,
+                                          links: g.links.map((item, j) =>
+                                            j === lIdx ? { ...item, url: e.target.value } : item
+                                          ),
+                                        }
+                                      : g
+                                  )
+                                )
+                              }
+                              placeholder="https://download-link..."
+                              className="sm:col-span-6 px-2.5 py-1.5 rounded border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDownloadGroups((prev) =>
+                                  prev.map((g, i) =>
+                                    i === gIdx
+                                      ? { ...g, links: g.links.filter((_, j) => j !== lIdx) }
+                                      : g
+                                  )
+                                )
+                              }
+                              aria-label="Remove mirror link"
+                              className="sm:col-span-1 p-1.5 rounded text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Episodes Card */}
-              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <h2 className="text-base font-bold text-[#2E3E50]">
-                    পর্বের তালিকা (Episodes — ঐচ্ছিক)
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEpisodes((prev) => [
-                        ...prev,
-                        {
-                          number: prev.length + 1,
-                          title: '',
-                          date,
-                          duration: '22:00',
-                          durationSec: 1320,
-                          url: '',
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2E3E50] text-white text-xs font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>পর্ব যোগ করুন</span>
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  {episodes.map((ep, idx) => (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2.5 rounded-lg bg-slate-50 border border-slate-200"
-                    >
-                      <input
-                        type="number"
-                        value={ep.number}
-                        onChange={(e) =>
-                          setEpisodes((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, number: Number(e.target.value) || 1 } : x))
-                          )
-                        }
-                        className="sm:col-span-2 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
-                        placeholder="Ep #"
-                      />
-                      <input
-                        type="text"
-                        value={ep.title}
-                        onChange={(e) =>
-                          setEpisodes((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x))
-                          )
-                        }
-                        placeholder="পর্বের নাম"
-                        className="sm:col-span-4 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                      />
-                      <input
-                        type="url"
-                        value={ep.url ?? ''}
-                        onChange={(e) =>
-                          setEpisodes((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x))
-                          )
-                        }
-                        placeholder="https://episode-link..."
-                        className="sm:col-span-5 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setEpisodes((prev) => prev.filter((_, i) => i !== idx))}
-                        aria-label="Remove episode"
-                        className="sm:col-span-1 p-1.5 rounded text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </div>
 
             {/* Right Column: Live Poster Card Preview & Publish CTA */}
@@ -1505,18 +1619,13 @@ export function AdminPanel({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              const cleanBanner = draftAds.topBannerCode.trim();
               const normalizedAds: AdSettings = {
-                ...draftAds,
+                ...DEFAULT_AD_SETTINGS,
+                enabled: draftAds.enabled,
+                topBannerCode: cleanBanner,
                 socialBarScriptUrl: extractSafeScriptUrl(draftAds.socialBarScriptUrl),
                 popunderScriptUrl: extractSafeScriptUrl(draftAds.popunderScriptUrl),
-                directLinkUrl: draftAds.directLinkUrl.trim(),
-                directLinkLabel: draftAds.directLinkLabel.trim() || 'Direct Sponsor Link',
-                preRollSkipSec: Math.min(30, Math.max(1, Number(draftAds.preRollSkipSec) || 5)),
-                preRollRepeatMinutes: Math.max(0, Number(draftAds.preRollRepeatMinutes) || 0),
-                preRollAdCode: draftAds.preRollAdCode?.trim() ?? '',
-                preRollVideoUrl: draftAds.preRollVideoUrl?.trim() ?? '',
-                preRollClickUrl: draftAds.preRollClickUrl?.trim() ?? '',
-                preRollCtaLabel: draftAds.preRollCtaLabel?.trim() || 'বিজ্ঞাপন দেখুন',
               };
               setDraftAds(normalizedAds);
               onSaveSettings({ ...settings, ads: normalizedAds });
@@ -1547,142 +1656,43 @@ export function AdminPanel({
               </label>
             </div>
 
-            {/* YouTube-Style Pre-Roll Video Ad Section */}
-            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/60 p-4 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold text-[#2E3E50]">
-                    YouTube-এর মতো Pre-Roll স্কিপ অ্যাড (ভিডিও প্লে করার আগে)
-                  </h3>
-                  <p className="text-xs text-slate-600">
-                    কেউ Play বা Open Stream Link-এ ক্লিক করলে নির্ধারিত সময় পর <strong>Skip Ad</strong> বাটন আসবে।
-                  </p>
-                </div>
-                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-amber-300 cursor-pointer text-xs font-bold text-[#2E3E50] shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(draftAds.preRollEnabled)}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({ ...prev, preRollEnabled: e.target.checked }))
-                    }
-                    className="w-4 h-4 accent-[#E61E1E]"
-                  />
-                  <span>{draftAds.preRollEnabled ? 'চালু' : 'বন্ধ'}</span>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    কত সেকেন্ড পর Skip বাটন আসবে
-                  </label>
-                  <select
-                    value={draftAds.preRollSkipSec ?? 5}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({ ...prev, preRollSkipSec: Number(e.target.value) }))
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono"
-                  >
-                    <option value={3}>3 সেকেন্ড</option>
-                    <option value={5}>5 সেকেন্ড (YouTube-এর মতো)</option>
-                    <option value={7}>7 সেকেন্ড</option>
-                    <option value={10}>10 সেকেন্ড</option>
-                    <option value={15}>15 সেকেন্ড</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    কত মিনিট পর পর অ্যাড আবার আসবে
-                  </label>
-                  <select
-                    value={draftAds.preRollRepeatMinutes ?? 0}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({
-                        ...prev,
-                        preRollRepeatMinutes: Number(e.target.value),
-                      }))
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                  >
-                    <option value={0}>শুধু শুরুতে একবার</option>
-                    <option value={2}>প্রতি ২ মিনিট পর পর</option>
-                    <option value={5}>প্রতি ৫ মিনিট পর পর</option>
-                    <option value={10}>প্রতি ১০ মিনিট পর পর</option>
-                    <option value={15}>প্রতি ১৫ মিনিট পর পর</option>
-                    <option value={30}>প্রতি ৩০ মিনিট পর পর</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Pre-Roll ভিডিও অ্যাড MP4 লিংক (ঐচ্ছিক)
-                </label>
-                <input
-                  type="url"
-                  value={draftAds.preRollVideoUrl ?? ''}
-                  onChange={(e) =>
-                    setDraftAds((prev) => ({ ...prev, preRollVideoUrl: e.target.value }))
-                  }
-                  placeholder="https://example.com/ad-video.mp4"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Pre-Roll Adsterra Banner / Native কোড (ভিডিও লিংক না থাকলে এটি দেখাবে)
-                </label>
-                <textarea
-                  rows={2}
-                  value={draftAds.preRollAdCode ?? ''}
-                  onChange={(e) =>
-                    setDraftAds((prev) => ({ ...prev, preRollAdCode: e.target.value }))
-                  }
-                  placeholder='<script type="text/javascript">atOptions = {...};</script><script src="https://..."></script>'
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Pre-Roll ক্লিক লিংক (খালি থাকলে Direct Link ব্যবহার হবে)
-                  </label>
-                  <input
-                    type="url"
-                    value={draftAds.preRollClickUrl ?? ''}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({ ...prev, preRollClickUrl: e.target.value }))
-                    }
-                    placeholder="https://..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    বাটনের লেখা (CTA)
-                  </label>
-                  <input
-                    type="text"
-                    value={draftAds.preRollCtaLabel ?? 'বিজ্ঞাপন দেখুন'}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({ ...prev, preRollCtaLabel: e.target.value }))
-                    }
-                    placeholder="বিজ্ঞাপন দেখুন"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"
-                  />
-                </div>
-              </div>
-            </div>
-
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  ১. Top Banner Ad Code (নোটিশ ও টেলিগ্রাম বারের মাঝে — যেমন 728x90 / 320x50)
+                  Social Bar Script URL (https://...)
+                </label>
+                <input
+                  type="text"
+                  value={draftAds.socialBarScriptUrl}
+                  onChange={(e) =>
+                    setDraftAds((prev) => ({ ...prev, socialBarScriptUrl: e.target.value }))
+                  }
+                  placeholder="https://... বা পুরো <script src='...'>"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Popunder Script URL (https://...)
+                </label>
+                <input
+                  type="text"
+                  value={draftAds.popunderScriptUrl}
+                  onChange={(e) =>
+                    setDraftAds((prev) => ({ ...prev, popunderScriptUrl: e.target.value }))
+                  }
+                  placeholder="https://... বা পুরো <script src='...'>"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Banner Ad Code (যেমন 728x90 / 320x50)
                 </label>
                 <textarea
-                  rows={3}
+                  rows={4}
                   value={draftAds.topBannerCode}
                   onChange={(e) =>
                     setDraftAds((prev) => ({ ...prev, topBannerCode: e.target.value }))
@@ -1691,117 +1701,10 @@ export function AdminPanel({
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  ২. Grid / Bottom Banner Ad Code (পোস্টার গ্রিডের নিচে ও পেজিনেশনের উপরে)
-                </label>
-                <textarea
-                  rows={3}
-                  value={draftAds.midGridBannerCode}
-                  onChange={(e) =>
-                    setDraftAds((prev) => ({ ...prev, midGridBannerCode: e.target.value }))
-                  }
-                  placeholder="Adsterra ব্যানার কোড এখানে পেস্ট করুন..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  ৩. Detail Page Banner Ad Code (ভিডিও প্লেয়ার ও ডাউনলোড পেজে)
-                </label>
-                <textarea
-                  rows={3}
-                  value={draftAds.detailBannerCode}
-                  onChange={(e) =>
-                    setDraftAds((prev) => ({ ...prev, detailBannerCode: e.target.value }))
-                  }
-                  placeholder="ভিডিও পেজের জন্য Adsterra ব্যানার কোড পেস্ট করুন..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  ৪. Native Banner Ad Code (ফুটারের ঠিক উপরে)
-                </label>
-                <textarea
-                  rows={3}
-                  value={draftAds.nativeBannerCode}
-                  onChange={(e) =>
-                    setDraftAds((prev) => ({ ...prev, nativeBannerCode: e.target.value }))
-                  }
-                  placeholder="Adsterra Native Banner কোড এখানে পেস্ট করুন..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Social Bar Script URL (https://...)
-                  </label>
-                  <input
-                    type="text"
-                    value={draftAds.socialBarScriptUrl}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({ ...prev, socialBarScriptUrl: e.target.value }))
-                    }
-                    placeholder="https://... বা পুরো <script src='...'>"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Popunder Script URL (https://...)
-                  </label>
-                  <input
-                    type="text"
-                    value={draftAds.popunderScriptUrl}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({ ...prev, popunderScriptUrl: e.target.value }))
-                    }
-                    placeholder="https://... বা পুরো <script src='...'>"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Direct Link (Smartlink) URL
-                  </label>
-                  <input
-                    type="url"
-                    value={draftAds.directLinkUrl}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({ ...prev, directLinkUrl: e.target.value }))
-                    }
-                    placeholder="https://www.highratecpm.com/..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Direct Link বাটনের লেখা
-                  </label>
-                  <input
-                    type="text"
-                    value={draftAds.directLinkLabel}
-                    onChange={(e) =>
-                      setDraftAds((prev) => ({ ...prev, directLinkLabel: e.target.value }))
-                    }
-                    placeholder="Direct Sponsor Link"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E3E50]"
-                  />
-                </div>
-              </div>
             </div>
 
             <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
-              নিরাপত্তার জন্য ব্যানার কোডগুলো আলাদা স্যান্ডবক্স ফ্রেমে চলে—তাই Adsterra অ্যাড সঠিকভাবে লোড হয় কিন্তু সাইটের ডাটা বা অ্যাডমিন প্যানেলে কোনো প্রভাব ফেলে না। Social Bar ও Popunder-এর ক্ষেত্রে শুধু নিরাপদ <code>https://</code> স্ক্রিপ্ট লিংক লোড হয়।
+              নিরাপত্তার জন্য ব্যানার কোডটি আলাদা স্যান্ডবক্স ফ্রেমে চলে—তাই Adsterra অ্যাড সঠিকভাবে লোড হয় কিন্তু সাইটের ডাটা বা অ্যাডমিন প্যানেলে কোনো প্রভাব ফেলে না। Social Bar ও Popunder-এর ক্ষেত্রে শুধু নিরাপদ <code>https://</code> স্ক্রিপ্ট লিংক লোড হয়।
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
