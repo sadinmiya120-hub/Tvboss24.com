@@ -37,7 +37,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   monthlyPrice: SITE_CONTACT.monthlyPrice,
   paymentMethods: SITE_CONTACT.paymentMethods,
   telegramHandle: SITE_CONTACT.telegramHandle,
-  telegramUrl: '',
+  telegramUrl: SITE_CONTACT.telegramUrl,
   noticeHeadline: DEFAULT_NOTICE_HEADLINE,
   customNoticeText: '',
   ads: DEFAULT_AD_SETTINGS,
@@ -83,9 +83,16 @@ export const saveCustomThumbnails = (map: Record<string, string>) =>
 
 export const loadSiteSettings = (): SiteSettings => {
   const stored = safeRead<Partial<SiteSettings>>(SITE_SETTINGS_KEY, {});
+  const rawHandle = stored.telegramHandle?.trim();
+  const rawUrl = stored.telegramUrl?.trim();
   return {
     ...DEFAULT_SITE_SETTINGS,
     ...stored,
+    telegramHandle:
+      rawHandle && rawHandle !== '@tvboss24_updates'
+        ? rawHandle
+        : SITE_CONTACT.telegramHandle,
+    telegramUrl: rawUrl || SITE_CONTACT.telegramUrl,
     ads: {
       ...DEFAULT_AD_SETTINGS,
       ...(stored.ads ?? {}),

@@ -13,6 +13,7 @@ interface CloudCatalogSnapshot {
   hiddenIds: string[];
 }
 
+// Short 15s cache keeps Firebase reads light while ensuring freshly published posts appear almost immediately
 let cachedSnapshot: { data: CloudCatalogSnapshot; expiresAt: number } | null = null;
 
 function escapeXml(value: string): string {
@@ -85,7 +86,7 @@ export async function loadCloudCatalogSnapshot(forceFresh = false): Promise<Clou
     : [];
 
   const data = { posts, hiddenIds };
-  cachedSnapshot = { data, expiresAt: Date.now() + 60 * 1000 };
+  cachedSnapshot = { data, expiresAt: Date.now() + 15 * 1000 };
   return data;
 }
 
@@ -128,11 +129,11 @@ export async function buildDynamicSitemapXml(forceFresh = false): Promise<string
     );
   };
 
-  addEntry(`${SITE_ORIGIN}/`, todayIso, 'hourly', '1.0');
+  addEntry(`${SITE_ORIGIN}/`, todayIso, 'always', '1.0');
 
   for (const cat of CATEGORY_PILLS) {
     if (cat.isAdult) continue;
-    addEntry(`${SITE_ORIGIN}/category/${encodeURIComponent(cat.id)}`, todayIso, 'daily', '0.85');
+    addEntry(`${SITE_ORIGIN}/category/${encodeURIComponent(cat.id)}`, todayIso, 'hourly', '0.85');
   }
 
   for (const post of snapshot.posts) {
@@ -170,7 +171,7 @@ export async function buildDynamicSitemapXml(forceFresh = false): Promise<string
 
 export async function buildDynamicRssXml(forceFresh = false): Promise<string> {
   const snapshot = await loadCloudCatalogSnapshot(forceFresh);
-  const items = getCombinedPublicItems(snapshot).slice(0, 60);
+  const items = getCombinedPublicItems(snapshot).slice(0, 80);
   const buildDate = new Date().toUTCString();
 
   const itemXml = items
@@ -209,17 +210,134 @@ export async function collectAllIndexableUrls(forceFresh = false): Promise<strin
   return Array.from(new Set(urls));
 }
 
+function base64UrlEncodeBytes(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const cleaned = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+    .replace(/-----END PRIVATE KEY-----/g, '')
+    .replace(/\\n/g, '')
+    .replace(/\s+/g, '');
+  const binary = atob(cleaned);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+async function getGoogleIndexingAccessToken(serviceAccountJson: string): Promise<string | null> {
+  try {
+    const sa = JSON.parse(serviceAccountJson) as {
+      client_email?: string;
+      private_key?: string;
+      token_uri?: string;
+    };
+    if (!sa.client_email || !sa.private_key) return null;
+
+    const encoder = new TextEncoder();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const headerB64 = base64UrlEncodeBytes(
+      encoder.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))
+    );
+    const payloadB64 = base64UrlEncodeBytes(
+      encoder.encode(
+        JSON.stringify({
+          iss: sa.client_email,
+          scope: 'https://www.googleapis.com/auth/indexing',
+          aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+          iat: nowSec,
+          exp: nowSec + 3600,
+        })
+      )
+    );
+    const signingInput = `${headerB64}.${payloadB64}`;
+
+    const cryptoKey = await crypto.subtle.importKey(
+      'pkcs8',
+      pemToArrayBuffer(sa.private_key),
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sigBuf = await crypto.subtle.sign(
+      'RSASSA-PKCS1-v1_5',
+      cryptoKey,
+      encoder.encode(signingInput)
+    );
+    const jwt = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(sigBuf))}`;
+
+    const tokenRes = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion: jwt,
+      }).toString(),
+    });
+    if (!tokenRes.ok) return null;
+    const tokenData = (await tokenRes.json()) as { access_token?: string };
+    return tokenData.access_token || null;
+  } catch {
+    return null;
+  }
+}
+
+async function notifyGoogleIndexingApi(
+  urls: string[],
+  serviceAccountJson?: string
+): Promise<{ configured: boolean; submittedCount: number }> {
+  const rawJson = serviceAccountJson?.trim();
+  if (!rawJson) {
+    return { configured: false, submittedCount: 0 };
+  }
+
+  const accessToken = await getGoogleIndexingAccessToken(rawJson);
+  if (!accessToken) {
+    return { configured: true, submittedCount: 0 };
+  }
+
+  // Google Indexing API accepts up to 100 notifications in a single burst cleanly
+  const targetUrls = urls.slice(0, 40);
+  const results = await Promise.allSettled(
+    targetUrls.map((url) =>
+      fetch('https://indexing.googleapis.com/v3/urlNotifications:publish', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ url, type: 'URL_UPDATED' }),
+      })
+    )
+  );
+
+  const submittedCount = results.filter(
+    (r) => r.status === 'fulfilled' && r.value.ok
+  ).length;
+  return { configured: true, submittedCount };
+}
+
 export interface IndexPingResult {
   submittedCount: number;
   indexNowOk: boolean;
   indexNowStatus: number;
   webSubOk: boolean;
   webSubStatus: number;
+  googleApiConfigured: boolean;
+  googleSubmittedCount: number;
 }
 
 export async function pingSearchEngines(
   inputUrls?: string[],
-  submitAll = false
+  submitAll = false,
+  googleServiceAccountJson?: string
 ): Promise<IndexPingResult> {
   const rawUrls =
     submitAll || !inputUrls || inputUrls.length === 0
@@ -243,8 +361,8 @@ export async function pingSearchEngines(
   let webSubOk = false;
   let webSubStatus = 0;
 
-  // Ping IndexNow (Bing, Yandex, Naver, Seznam, Yep, DuckDuckGo feed) + WebSub RSS hub in parallel
-  const [indexNowRes, webSubRes] = await Promise.allSettled([
+  // Ping IndexNow (Bing/Yandex/Naver/DuckDuckGo), Google WebSub RSS hub, and Google Indexing API v3 in parallel
+  const [indexNowRes, webSubRes, googleRes] = await Promise.allSettled([
     fetch('https://api.indexnow.org/indexnow', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -263,6 +381,7 @@ export async function pingSearchEngines(
         'hub.url': `${SITE_ORIGIN}/rss.xml`,
       }).toString(),
     }),
+    notifyGoogleIndexingApi(cleanUrls, googleServiceAccountJson),
   ]);
 
   if (indexNowRes.status === 'fulfilled') {
@@ -275,12 +394,19 @@ export async function pingSearchEngines(
     webSubOk = webSubRes.value.ok;
   }
 
+  const googleData =
+    googleRes.status === 'fulfilled'
+      ? googleRes.value
+      : { configured: Boolean(googleServiceAccountJson?.trim()), submittedCount: 0 };
+
   return {
     submittedCount: cleanUrls.length,
     indexNowOk,
     indexNowStatus,
     webSubOk,
     webSubStatus,
+    googleApiConfigured: googleData.configured,
+    googleSubmittedCount: googleData.submittedCount,
   };
 }
 
@@ -304,10 +430,18 @@ export async function injectWatchSeoIntoHtml(baseHtml: string, rawSlug: string):
   const slug = decodeURIComponent(rawSlug).trim();
   if (!slug) return baseHtml;
 
-  const snapshot = await loadCloudCatalogSnapshot();
-  const visibleDefaults = POSTER_CATALOG.filter((m) => !snapshot.hiddenIds.includes(m.id));
-  const found =
+  let snapshot = await loadCloudCatalogSnapshot(false);
+  let visibleDefaults = POSTER_CATALOG.filter((m) => !snapshot.hiddenIds.includes(m.id));
+  let found =
     snapshot.posts.find((p) => p.slug === slug) || visibleDefaults.find((p) => p.slug === slug);
+
+  // Immediately bypass the 15s cache if a newly published post is crawled right after upload
+  if (!found) {
+    snapshot = await loadCloudCatalogSnapshot(true);
+    visibleDefaults = POSTER_CATALOG.filter((m) => !snapshot.hiddenIds.includes(m.id));
+    found =
+      snapshot.posts.find((p) => p.slug === slug) || visibleDefaults.find((p) => p.slug === slug);
+  }
 
   if (!found) return baseHtml;
 
@@ -318,6 +452,10 @@ export async function injectWatchSeoIntoHtml(baseHtml: string, rawSlug: string):
   );
   const canonicalUrl = `${SITE_ORIGIN}/watch/${encodeURIComponent(found.slug)}`;
   const ogImg = resolvePublicImageUrl(found.thumbnail || found.image);
+  const publishedIso =
+    typeof found.updatedAt === 'number' && Number.isFinite(found.updatedAt)
+      ? new Date(found.updatedAt).toISOString()
+      : new Date().toISOString();
   const isMovie =
     found.categoryIds.some((c) => c.includes('movie') || c === 'dual-audio') ||
     found.fileType === '1Click';
@@ -334,13 +472,15 @@ export async function injectWatchSeoIntoHtml(baseHtml: string, rawSlug: string):
     out,
     'name',
     'keywords',
-    `${found.title}, ${found.shortTitle}, ${found.channelName}, ${found.quality}, tvboss24.com`
+    `${found.title}, ${found.shortTitle}, ${found.channelName}, ${found.quality}, Bangla Serial, Bangla Movie, tvboss24.com`
   );
   out = replaceMetaTag(out, 'property', 'og:type', isMovie ? 'video.movie' : 'video.tv_show');
   out = replaceMetaTag(out, 'property', 'og:url', canonicalUrl);
   out = replaceMetaTag(out, 'property', 'og:title', pageTitle);
   out = replaceMetaTag(out, 'property', 'og:description', pageDesc);
   out = replaceMetaTag(out, 'property', 'og:image', ogImg);
+  out = replaceMetaTag(out, 'property', 'article:published_time', publishedIso);
+  out = replaceMetaTag(out, 'property', 'article:modified_time', publishedIso);
   out = replaceMetaTag(out, 'name', 'twitter:title', pageTitle);
   out = replaceMetaTag(out, 'name', 'twitter:description', pageDesc);
   out = replaceMetaTag(out, 'name', 'twitter:image', ogImg);
@@ -355,13 +495,23 @@ export async function injectWatchSeoIntoHtml(baseHtml: string, rawSlug: string):
         description: found.synopsis,
         image: ogImg,
         url: canonicalUrl,
-        datePublished: found.date,
+        datePublished: publishedIso,
+        dateModified: publishedIso,
         inLanguage: 'bn',
         publisher: {
           '@type': 'Organization',
           name: SITE_NAME,
           url: SITE_ORIGIN,
         },
+      },
+      {
+        '@type': 'VideoObject',
+        name: found.title,
+        description: pageDesc,
+        thumbnailUrl: [ogImg],
+        uploadDate: publishedIso,
+        contentUrl: canonicalUrl,
+        embedUrl: canonicalUrl,
       },
       {
         '@type': 'BreadcrumbList',
@@ -393,10 +543,15 @@ export async function injectWatchSeoIntoHtml(baseHtml: string, rawSlug: string):
     `    <script type="application/ld+json">${schemaJson}</script>\n  </head>`
   );
 
-  // Inject semantic HTML inside #root so Googlebot/Bingbot reads full post content & internal links before hydration
+  // Inject rich semantic HTML inside #root so Googlebot indexes title, metadata, download labels & links immediately
   const related = getCombinedPublicItems(snapshot)
     .filter((it) => it.slug !== found.slug)
     .slice(0, 12);
+
+  const dlSummary = (found.downloadGroups || [])
+    .map((g) => g.title)
+    .filter(Boolean)
+    .join(' | ');
 
   const ssrBody = `
 <article style="max-width:960px;margin:0 auto;padding:16px;font-family:sans-serif;background:#fff">
@@ -406,9 +561,12 @@ export async function injectWatchSeoIntoHtml(baseHtml: string, rawSlug: string):
       : ''
   }</nav>
   <h1>${escapeHtml(found.title)}</h1>
-  <p>Date: ${escapeHtml(found.date)} | Channel: ${escapeHtml(found.channelName)} | Quality: ${escapeHtml(found.quality)}</p>
+  <p>Date: ${escapeHtml(found.date)} | Channel: ${escapeHtml(found.channelName)} | Quality: ${escapeHtml(found.quality)}${
+    found.mediaFileSize ? ` | Size: ${escapeHtml(found.mediaFileSize)}` : ''
+  }</p>
   <img src="${escapeHtml(ogImg)}" alt="${escapeHtml(found.title)}" width="430" />
   <p>${escapeHtml(found.synopsis)}</p>
+  ${dlSummary ? `<p>Download Formats: ${escapeHtml(dlSummary)}</p>` : ''}
   <section>
     <h2>Recent Posts</h2>
     <ul>${related
@@ -425,13 +583,14 @@ export async function injectWatchSeoIntoHtml(baseHtml: string, rawSlug: string):
 
 export async function injectCollectionSeoIntoHtml(
   baseHtml: string,
-  rawCategoryId?: string
+  rawCategoryId?: string,
+  forceFresh = false
 ): Promise<string> {
   const categoryId = rawCategoryId ? decodeURIComponent(rawCategoryId).trim() : '';
   const catObj = categoryId ? CATEGORY_PILLS.find((c) => c.id === categoryId) : null;
   if (categoryId && !catObj) return baseHtml;
 
-  const snapshot = await loadCloudCatalogSnapshot();
+  const snapshot = await loadCloudCatalogSnapshot(forceFresh);
   const allPublic = getCombinedPublicItems(snapshot);
   const items = catObj
     ? allPublic.filter((m) => m.categoryIds.includes(catObj.id))
@@ -460,7 +619,7 @@ export async function injectCollectionSeoIntoHtml(
   out = replaceMetaTag(out, 'name', 'twitter:title', title);
   out = replaceMetaTag(out, 'name', 'twitter:description', description.slice(0, 160));
 
-  const listed = items.slice(0, 60);
+  const listed = items.slice(0, 120);
   const collectionSchema = JSON.stringify({
     '@context': 'https://schema.org',
     '@graph': [
@@ -474,7 +633,7 @@ export async function injectCollectionSeoIntoHtml(
         '@type': 'ItemList',
         name: catObj ? catObj.label : 'Latest Bengali Serials & Movies',
         numberOfItems: listed.length,
-        itemListElement: listed.map((it, idx) => ({
+        itemListElement: listed.slice(0, 60).map((it, idx) => ({
           '@type': 'ListItem',
           position: idx + 1,
           name: it.title,
@@ -489,7 +648,7 @@ export async function injectCollectionSeoIntoHtml(
     `    <script type="application/ld+json">${collectionSchema}</script>\n  </head>`
   );
 
-  // Inject crawlable links to all categories & posts inside #root so Google/Bing discovers every post immediately
+  // Inject crawlable links to all categories & posts inside #root so Googlebot discovers every post immediately
   const ssrBody = `
 <main style="max-width:1200px;margin:0 auto;padding:16px;font-family:sans-serif;background:#fff">
   <h1>${escapeHtml(title)}</h1>

@@ -271,9 +271,16 @@ export default function App() {
       },
       onSettings: (nextSettings, exists) => {
         if (exists && nextSettings) {
+          const rawHandle = nextSettings.telegramHandle?.trim();
+          const rawUrl = nextSettings.telegramUrl?.trim();
           setSettings({
             ...DEFAULT_SITE_SETTINGS,
             ...nextSettings,
+            telegramHandle:
+              rawHandle && rawHandle !== '@tvboss24_updates'
+                ? rawHandle
+                : DEFAULT_SITE_SETTINGS.telegramHandle,
+            telegramUrl: rawUrl || DEFAULT_SITE_SETTINGS.telegramUrl,
             ads: {
               ...DEFAULT_AD_SETTINGS,
               ...(nextSettings.ads ?? {}),
@@ -518,6 +525,8 @@ export default function App() {
         submittedCount: number;
         indexNowOk: boolean;
         webSubOk: boolean;
+        googleApiConfigured?: boolean;
+        googleSubmittedCount?: number;
       };
     } catch {
       return null;
@@ -529,8 +538,12 @@ export default function App() {
     const result = await pingSearchEnginesForUrls(undefined, true);
     setIsIndexingAll(false);
     if (result) {
+      const googlePart =
+        result.googleApiConfigured && (result.googleSubmittedCount ?? 0) > 0
+          ? ` + Google API (${result.googleSubmittedCount})`
+          : '';
       showToast(
-        `${result.submittedCount}টি পোস্ট ও পেজ লিংক সার্চ ইঞ্জিনে (IndexNow + RSS Hub) সাবমিট হয়েছে!`
+        `${result.submittedCount}টি পোস্ট ইনডেক্স পিং হয়েছে (IndexNow + RSS Hub${googlePart})!`
       );
     } else {
       showToast('লিংক সাবমিট সম্পন্ন হয়েছে — Sitemap লাইভ আছে');
@@ -554,16 +567,23 @@ export default function App() {
       handleCloudError(err);
     }
 
-    // Automatically ping IndexNow & WebSub RSS Hub for immediate indexing of new/updated post
+    // Automatically ping Google Indexing API (if configured), WebSub RSS Hub & IndexNow right on publish
     if (!stampedPost.isAdult && stampedPost.slug) {
+      const postUrl = `https://tvboss24.com/watch/${encodeURIComponent(stampedPost.slug)}`;
       const targetUrls = [
+        postUrl,
         'https://tvboss24.com/',
-        `https://tvboss24.com/watch/${encodeURIComponent(stampedPost.slug)}`,
         ...stampedPost.categoryIds
           .filter((cid) => cid !== 'adult-18')
           .map((cid) => `https://tvboss24.com/category/${encodeURIComponent(cid)}`),
       ];
-      pingSearchEnginesForUrls(targetUrls, false).catch(() => {});
+      pingSearchEnginesForUrls(targetUrls, false)
+        .then((res) => {
+          if (res?.googleApiConfigured && (res.googleSubmittedCount ?? 0) > 0) {
+            showToast('পোস্টটি অটোমেটিক Google Indexing API ও Search Hub-এ পাঠানো হয়েছে!');
+          }
+        })
+        .catch(() => {});
     }
 
     // Keep global pinnedIds array in sync with the post's Pin checkbox
@@ -854,6 +874,7 @@ export default function App() {
             <TelegramBanner
               sectionTitle={sectionHeading()}
               isFiltered={Boolean(activeCategory) || viewMode === 'watchlist'}
+              telegramUrl={settings.telegramUrl}
               onJoinTelegram={() => setInfoPage('telegram')}
               onClearFilter={handleGoHome}
             />

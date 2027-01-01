@@ -7,7 +7,8 @@ export const SITE_CONTACT = {
   secondaryPhone: '01911673287',
   monthlyPrice: '200 টাকা',
   paymentMethods: 'Bkash, Nagad',
-  telegramHandle: '@tvboss24_updates',
+  telegramHandle: '@tvboss120',
+  telegramUrl: 'https://t.me/tvboss120',
 };
 
 export const CATEGORY_PILLS: CategoryPill[] = [

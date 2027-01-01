@@ -1,6 +1,7 @@
 export interface CfEnv {
   ADMIN_PASSCODE?: string;
   SESSION_SECRET?: string;
+  GOOGLE_INDEXING_SA_JSON?: string;
 }
 
 export interface CfContext {

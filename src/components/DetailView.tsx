@@ -438,24 +438,46 @@ export function DetailView({
     <div className="bg-white min-h-[75vh] pb-8">
       {/* Top Telegram Join Banner (matching reference detail page) */}
       <div className="bg-[#2E3E50] py-2.5 px-4 flex justify-center">
-        <button
-          type="button"
-          onClick={onJoinTelegram}
-          className="inline-flex items-center gap-2.5 px-5 py-1.5 rounded-xl bg-gradient-to-b from-[#45C0FF] to-[#1289D9] hover:from-[#57C8FF] hover:to-[#0E79C2] text-white shadow-[0_3px_10px_rgba(18,137,217,0.42)] active:scale-[0.99] transition-all cursor-pointer"
-        >
-          <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M21.4 4.3L3.1 11.4c-.7.3-.7 1.3.1 1.5l4.6 1.4 1.8 5.4c.2.7 1.1.9 1.6.4l2.5-2.5 4.7 3.4c.6.4 1.4.1 1.6-.6l3-14.9c.2-.9-.7-1.9-1.6-1.6z"
-                fill="#1C93E3"
-              />
-            </svg>
-          </span>
-          <span className="text-left leading-tight">
-            <span className="block text-[13px] font-bold">Join our Telegram Channel</span>
-            <span className="block text-[11px] font-medium text-white/95">For Instant Alerts</span>
-          </span>
-        </button>
+        {isSafeHttpUrl(settings.telegramUrl) ? (
+          <a
+            href={settings.telegramUrl.trim()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2.5 px-5 py-1.5 rounded-xl bg-gradient-to-b from-[#45C0FF] to-[#1289D9] hover:from-[#57C8FF] hover:to-[#0E79C2] text-white shadow-[0_3px_10px_rgba(18,137,217,0.42)] active:scale-[0.99] transition-all cursor-pointer"
+          >
+            <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M21.4 4.3L3.1 11.4c-.7.3-.7 1.3.1 1.5l4.6 1.4 1.8 5.4c.2.7 1.1.9 1.6.4l2.5-2.5 4.7 3.4c.6.4 1.4.1 1.6-.6l3-14.9c.2-.9-.7-1.9-1.6-1.6z"
+                  fill="#1C93E3"
+                />
+              </svg>
+            </span>
+            <span className="text-left leading-tight">
+              <span className="block text-[13px] font-bold">Join our Telegram Channel</span>
+              <span className="block text-[11px] font-medium text-white/95">For Instant Alerts</span>
+            </span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={onJoinTelegram}
+            className="inline-flex items-center gap-2.5 px-5 py-1.5 rounded-xl bg-gradient-to-b from-[#45C0FF] to-[#1289D9] hover:from-[#57C8FF] hover:to-[#0E79C2] text-white shadow-[0_3px_10px_rgba(18,137,217,0.42)] active:scale-[0.99] transition-all cursor-pointer"
+          >
+            <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M21.4 4.3L3.1 11.4c-.7.3-.7 1.3.1 1.5l4.6 1.4 1.8 5.4c.2.7 1.1.9 1.6.4l2.5-2.5 4.7 3.4c.6.4 1.4.1 1.6-.6l3-14.9c.2-.9-.7-1.9-1.6-1.6z"
+                  fill="#1C93E3"
+                />
+              </svg>
+            </span>
+            <span className="text-left leading-tight">
+              <span className="block text-[13px] font-bold">Join our Telegram Channel</span>
+              <span className="block text-[11px] font-medium text-white/95">For Instant Alerts</span>
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Bengali Notice Header + 18+ Toggle (compact, without category pills cloud) */}
@@ -779,15 +801,28 @@ export function DetailView({
           {/* Mobile 2nd / Desktop directly under Download Box (EXACT same width, never extending outside): Telegram Link + "Thank You Visiting our Website Have A Good Day" */}
           <section className="order-2 lg:order-3 lg:col-span-8 lg:col-start-1 lg:row-start-2 min-w-0">
             <div className="mb-2.5 flex justify-center">
-              <button
-                type="button"
-                onClick={onJoinTelegram}
-                className="inline-flex items-center justify-center gap-1.5 text-center text-[#1D4ED8] hover:text-[#E11D48] text-[13px] sm:text-[14.5px] font-semibold hover:underline cursor-pointer transition-colors"
-              >
-                <Sparkles className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
-                <span>Backup Serial Download Telegram Channel Click Now</span>
-                <Sparkles className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
-              </button>
+              {isSafeHttpUrl(settings.telegramUrl) ? (
+                <a
+                  href={settings.telegramUrl.trim()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 text-center text-[#1D4ED8] hover:text-[#E11D48] text-[13px] sm:text-[14.5px] font-semibold hover:underline cursor-pointer transition-colors"
+                >
+                  <Sparkles className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
+                  <span>Backup Serial Download Telegram Channel Click Now</span>
+                  <Sparkles className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onJoinTelegram}
+                  className="inline-flex items-center justify-center gap-1.5 text-center text-[#1D4ED8] hover:text-[#E11D48] text-[13px] sm:text-[14.5px] font-semibold hover:underline cursor-pointer transition-colors"
+                >
+                  <Sparkles className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
+                  <span>Backup Serial Download Telegram Channel Click Now</span>
+                  <Sparkles className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <div className="bg-gradient-to-b from-[#2F353C] via-[#1C2127] to-[#111519] text-white px-3.5 py-2 rounded-t-[3px] flex items-center gap-2 shadow-sm">

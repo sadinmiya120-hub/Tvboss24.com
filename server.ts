@@ -265,7 +265,11 @@ async function startServer() {
       ? req.body.urls.filter((u: unknown): u is string => typeof u === 'string')
       : undefined;
     const submitAll = Boolean(req.body?.submitAll);
-    const result = await pingSearchEngines(urls, submitAll);
+    const result = await pingSearchEngines(
+      urls,
+      submitAll,
+      process.env.GOOGLE_INDEXING_SA_JSON
+    );
     res.json(result);
   });
 
@@ -296,6 +300,8 @@ async function startServer() {
           const baseHtml = fs.readFileSync(indexPath, 'utf8');
           const seoHtml = await injectWatchSeoIntoHtml(baseHtml, slug);
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
+          res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=60');
           res.send(seoHtml);
           return;
         } catch {
@@ -308,9 +314,12 @@ async function startServer() {
           const catId = req.path.startsWith('/category/')
             ? req.path.slice('/category/'.length).replace(/\/+$/, '')
             : undefined;
+          const forceFresh = req.query.fresh === '1';
           const baseHtml = fs.readFileSync(indexPath, 'utf8');
-          const seoHtml = await injectCollectionSeoIntoHtml(baseHtml, catId);
+          const seoHtml = await injectCollectionSeoIntoHtml(baseHtml, catId, forceFresh);
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
+          res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=60');
           res.send(seoHtml);
           return;
         } catch {

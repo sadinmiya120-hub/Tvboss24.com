@@ -20,6 +20,10 @@ export async function onRequestPost(context: CfContext): Promise<Response> {
     : undefined;
   const submitAll = Boolean(body.submitAll);
 
-  const result = await pingSearchEngines(urls, submitAll);
+  const result = await pingSearchEngines(
+    urls,
+    submitAll,
+    context.env.GOOGLE_INDEXING_SA_JSON
+  );
   return jsonResponse(result, 200);
 }

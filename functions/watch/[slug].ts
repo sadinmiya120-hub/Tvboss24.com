@@ -29,5 +29,7 @@ export async function onRequestGet(context: WatchContext): Promise<Response> {
   const enhancedHtml = await injectWatchSeoIntoHtml(baseHtml, context.params.slug);
   const headers = new Headers(res.headers);
   headers.set('Content-Type', 'text/html; charset=utf-8');
+  headers.set('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
+  headers.set('Cache-Control', 'public, max-age=30, s-maxage=60');
   return new Response(enhancedHtml, { status: res.status, headers });
 }
